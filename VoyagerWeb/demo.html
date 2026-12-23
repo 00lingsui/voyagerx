@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VoyagerX 演示 · AI 对话增强</title>
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0;background:#f6f7f9;font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;color:#202124;}
+  .hd{background:#fff;border-bottom:1px solid #e8eaed;padding:14px 22px;position:sticky;top:0;z-index:10;
+      display:flex;align-items:center;gap:14px;}
+  .hd h1{font-size:17px;margin:0;font-weight:600;}
+  .hd .tag{font-size:12px;color:#5f6368;background:#eef1f6;padding:3px 9px;border-radius:20px;}
+  .hd .sp{flex:1;}
+  .hd a{color:#4f8cff;font-size:12.5px;text-decoration:none;}
+  .hd a:hover{text-decoration:underline;}
+  .wrap{max-width:860px;margin:0 auto;padding:20px 18px 120px;}
+  .note{background:#fff8e6;border:1px solid #ffe4a8;color:#7a5f18;font-size:13px;padding:11px 14px;
+        border-radius:10px;margin-bottom:18px;line-height:1.75;}
+  .note b{color:#5d460f;}
+  .card{background:#fff;border:1px solid #e8eaed;border-radius:12px;padding:14px 16px;margin-bottom:10px;}
+  .card .who{font-size:11px;color:#8a94a6;margin-bottom:6px;letter-spacing:.5px;}
+  .card .txt{font-size:14px;line-height:1.8;white-space:pre-wrap;word-break:break-word;}
+  .u{background:#e8f0fe;border-color:#d2e3fc;}
+  .u .who{color:#1a73e8;}
+  .fake-input{margin-top:26px;background:#fff;border:1px solid #dadce0;border-radius:24px;padding:12px 16px;
+              font-size:13.5px;color:#9aa0a6;}
+  .hintbar{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;background:#202124;color:#fff;
+           font-size:12.5px;padding:8px 16px;border-radius:20px;z-index:20;box-shadow:0 4px 16px rgba(0,0,0,.2);}
+  .hintbar kbd{background:#3c4043;border-radius:4px;padding:1px 6px;font-family:inherit;}
+</style>
+</head>
+<body>
+
+<div class="hd">
+  <h1>VoyagerX 演示</h1>
+  <span class="tag">模拟 Gemini 页面结构</span>
+  <span class="sp"></span>
+  <a href="#install">安装方式 ↓</a>
+</div>
+
+<div class="wrap">
+  <div class="note">
+    <b>这是演示环境</b>：下面的对话是模拟数据，用来展示 VoyagerX 面板的效果与导出功能。<br>
+    点右下角 <b>◈</b> 打开面板（快捷键 <b>Alt+V</b>），可试用时间线、星标归档、提示词库、导出 MD / JSON / PNG。<br>
+    提取算法读的是真实页面 DOM，所以在 Gemini / DeepSeek / 豆包 等站点装上后，抓的是真实对话。
+  </div>
+
+  <!-- 模拟 Gemini 的 DOM：user-query / model-response 自定义元素 -->
+  <user-query>
+    <div class="card u">
+      <div class="who">我</div>
+      <div class="txt">帮我把这段环评报告里的排放数据整理成表格，并指出哪些数据可能需要复核。</div>
+    </div>
+  </user-query>
+
+  <model-response>
+    <div class="card">
+      <div class="who">Gemini</div>
+      <div class="txt">我把识别到的数据整理如下：
+
+一、废气排放
+- 锅炉 NOx 排放浓度：38 mg/m³
+- 颗粒物：12.4 mg/m³
+- 二氧化硫：9 mg/m³
+
+二、废水排放
+- COD：220 mg/L（排放限值 500 mg/L）
+- 氨氮：15.6 mg/L（排放限值 35 mg/L）
+
+需要重点复核的三项：
+1. NOx 38 mg/m³ —— 恰好接近 GB 13271 常见的 30–50 mg/m³ 区间下限，如果当地执行更严的地方标准，可能需要复核。
+2. COD 220 mg/L —— 与报告另一处提到的「COD 480 mg/L」矛盾，两者必有一处是抄写错误。
+3. 氨氮 15.6 mg/L —— 数值合理，但缺少监测频次说明，只有单次数据不能作为验收依据。
+
+另外提醒：排放口编号在第三章和第五章不一致（分别是 DW-01 和 DW-1），建议统一。</div>
+    </div>
+  </model-response>
+
+  <user-query>
+    <div class="card u">
+      <div class="who">我</div>
+      <div class="txt">COD 那个矛盾的问题，再展开说说怎么核实。</div>
+    </div>
+  </user-query>
+
+  <model-response>
+    <div class="card">
+      <div class="who">Gemini</div>
+      <div class="txt">核实 COD 矛盾建议按这个顺序走：
+
+1. 查原始监测报告。第三方监测报告通常有唯一编号，翻到报告原件看 COD 那一栏的原始数值和单位（mg/L 还是 mg/m³），很多时候是单位写错导致看起来矛盾。
+
+2. 对照核算表。环评报告通常附有「污染物排放量核算表」，用排放量 ÷ 排放量 ÷ 排放浓度反算一遍：如果浓度反算出来的排放量与报告给出的排放量一致，那个浓度值就是对的。
+
+3. 查引用位置。用 Ctrl+F 搜「COD」，看报告里一共出现几处、分别在哪一章。如果第三章写的是"进水口"COD 而第五章写的是"排放口"，那不是矛盾，是两处测的是不同点位——这是最常见的情况。
+
+4. 对照总量指标。核一下各污染物的排放量之和是否等于报告给出的总量。
+
+5. 若仍无法判定，在报告定稿前安排一次复测。这也是最稳妥的收口方式。</div>
+    </div>
+  </model-response>
+
+  <div class="fake-input">给 Gemini 发送消息…</div>
+</div>
+
+<div class="hintbar">点右下角 <kbd>◈</kbd> 或按 <kbd>Alt</kbd>+<kbd>V</kbd> 打开 VoyagerX 面板</div>
+
+<script src="extension/core.js"></script>
+<script src="extension/ui.js"></script>
+<script src="extension/content.js"></script>
+<script>
+  // 支持 ?tab=folders|prompts|export 指定初始标签，便于逐页验证
+  window.addEventListener('load', function () {
+    setTimeout(function () {
+      if (!window.VX || !VX.ui) { return; }
+      VX.ui.open();
+      var t = new URLSearchParams(location.search).get('tab');
+      if (t) {
+        var btns = document.querySelectorAll('#vx-tabs button');
+        btns.forEach(function (b) {
+          if (b.getAttribute('data-t') === t) { b.click(); }
+        });
+      }
+    }, 400);
+  });
+</script>
+</body>
+</html>

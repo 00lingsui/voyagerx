@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VoyagerX</string>
+    <string name="app_desc">Gemini Android 端的本地增强模块：对话时间线、收藏/文件夹、导出（MD/JSON/长图）、提示词库。非官方，不联网。</string>
+</resources>

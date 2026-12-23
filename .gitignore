@@ -1,0 +1,11 @@
+
+# --- 盘点整理追加（2026-12-23） ---
+.workbuddy/
+*.genie
+*.zip
+node_modules/
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+Thumbs.db

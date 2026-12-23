@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "VoyagerX for Gemini",
+  "version": "1.0.0",
+  "description": "Gemini Voyager 风格增强：对话时间线、星标与文件夹归档、导出 MD/JSON/PNG、提示词库。数据全部留在本机。",
+  "minimum_chrome_version": "102",
+  "permissions": [
+    "storage",
+    "downloads"
+  ],
+  "host_permissions": [
+    "https://gemini.google.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "VoyagerX for Gemini"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://gemini.google.com/*"
+      ],
+      "js": [
+        "core.js",
+        "ui.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

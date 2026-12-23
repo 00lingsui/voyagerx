@@ -1,0 +1,13 @@
+{
+  "_说明": "把本文件复制到 Android/data/com.google.android.apps.bard/files/VoyagerX/voyager_config.json 后修改，强制停止并重开 Gemini 生效。填入 jadx 里查到的真实类名即可从启发式提取切换为精确提取。",
+  "autoSnapshot": true,
+  "bubbleVisible": true,
+  "probe": false,
+  "preferAccessibility": false,
+  "containerClass": "",
+  "itemClass": "",
+  "userClass": "",
+  "modelClass": "",
+  "inputClass": "",
+  "minTextLength": 12
+}

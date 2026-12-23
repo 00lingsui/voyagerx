@@ -1,0 +1,67 @@
+plugins {
+    id 'com.android.application'
+}
+
+// 签名配置：云端构建时由 workflow 现场生成 keystore.properties；
+// 本地若已有 keystore.properties 也会自动使用（该文件与 keystore/ 已 .gitignore）
+def keystorePropsFile = rootProject.file("keystore.properties")
+def keystoreProps = new Properties()
+def hasKeystore = keystorePropsFile.exists()
+if (hasKeystore) {
+    keystoreProps.load(new FileInputStream(keystorePropsFile))
+}
+
+android {
+    namespace 'com.buddy.voyagerx'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.buddy.voyagerx"
+        minSdk 26          // libxposed api 最低要求 Android 8.0
+        targetSdk 35
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        if (hasKeystore) {
+            release {
+                // keystore.properties 里写的是相对仓库根目录的路径
+                storeFile rootProject.file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            // 注意：开启混淆时必须保留 java_init.list 里声明的入口类
+            // （proguard-rules.pro 已配置 -adaptresourcefilecontents）
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasKeystore) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // Xposed / LSPosed 现代 API（框架在运行时注入实现，模块侧只编译不打包）
+    compileOnly 'io.github.libxposed:api:102.0.0'
+}
