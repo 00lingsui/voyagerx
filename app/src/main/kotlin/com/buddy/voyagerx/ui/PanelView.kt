@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
@@ -23,6 +24,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.buddy.voyagerx.core.Exporter
 import com.buddy.voyagerx.core.Probe
+import com.buddy.voyagerx.core.PromptTemplate
 import com.buddy.voyagerx.core.VoyagerRuntime
 import com.buddy.voyagerx.data.Conv
 import com.buddy.voyagerx.data.Msg
@@ -33,7 +35,7 @@ import java.util.UUID
 
 /**
  * 侧滑面板：时间线 / 收藏夹 / 提示词 / 导出 四个页签。
- * 全部用代码构建，不依赖 XML 与 AndroidX，模块体积小、加载快。
+ * 全部用代码构建，不依赖 XML 与 AndroidX，模块体积小、加载快，自动适配深浅色模式。
  */
 class PanelView(
     context: Context,
@@ -42,6 +44,7 @@ class PanelView(
     bottomInset: Int = 0
 ) : LinearLayout(context) {
 
+    private val theme = PanelTheme.of(context)
     private val body: LinearLayout
     private val tabs: LinearLayout
     private var tabIndex = 0
@@ -51,7 +54,7 @@ class PanelView(
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(0xFFFAFAFA.toInt())
+        setBackgroundColor(theme.bg)
         tag = "voyagerx"
         layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -68,7 +71,7 @@ class PanelView(
                 TextView(context).apply {
                     text = "GemDock"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                    setTextColor(0xFF1F2328.toInt())
+                    setTextColor(theme.textPrimary)
                     setTypeface(null, Typeface.BOLD)
                 },
                 LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -78,7 +81,7 @@ class PanelView(
                 TextView(context).apply {
                     text = "✕"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                    setTextColor(0xFF6B7280.toInt())
+                    setTextColor(theme.textSecondary)
                     setPadding(context.dp(12), context.dp(4), context.dp(12), context.dp(4))
                     setOnClickListener { OverlayController.closePanel() }
                 }
@@ -132,10 +135,10 @@ class PanelView(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 gravity = Gravity.CENTER
                 setPadding(context.dp(6), context.dp(8), context.dp(6), context.dp(8))
-                setTextColor(if (active) 0xFFFFFFFF.toInt() else 0xFF4B5563.toInt())
+                setTextColor(if (active) 0xFFFFFFFF.toInt() else theme.textSecondary)
                 background = GradientDrawable().apply {
                     cornerRadius = context.dp(14).toFloat()
-                    setColor(if (active) 0xFF337BD6.toInt() else 0x00000000)
+                    setColor(if (active) theme.accent else 0x00000000)
                 }
                 setOnClickListener {
                     tabIndex = idx
@@ -179,10 +182,10 @@ class PanelView(
             setText(searchQuery)
             setSelection(searchQuery.length)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(0xFF1F2328.toInt())
-            setHintTextColor(0xFF9CA3AF.toInt())
+            setTextColor(theme.textPrimary)
+            setHintTextColor(theme.textMuted)
             isSingleLine = true
-            background = round(0xFFFFFFFF.toInt(), 12, 0xFFE5E7EB.toInt())
+            background = round(theme.cardBg, 12, theme.border)
             setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(8))
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -221,7 +224,7 @@ class PanelView(
                 TextView(context).apply {
                     text = "没有匹配的对话。"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setTextColor(0xFF6B7280.toInt())
+                    setTextColor(theme.textSecondary)
                     setPadding(0, context.dp(20), 0, 0)
                 }
             )
@@ -233,7 +236,7 @@ class PanelView(
                 TextView(context).apply {
                     text = dayLabel
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setTextColor(0xFF9CA3AF.toInt())
+                    setTextColor(theme.textMuted)
                     setPadding(0, context.dp(14), 0, context.dp(6))
                 }
             )
@@ -244,7 +247,7 @@ class PanelView(
     private fun addConvCard(c: Conv, parent: LinearLayout = body) {
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
-            background = round(0xFFFFFFFF.toInt(), 14, 0xFFE5E7EB.toInt())
+            background = round(theme.cardBg, 14, theme.border)
             setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
             setOnClickListener {
                 openConvId = c.id
@@ -263,7 +266,7 @@ class PanelView(
                     TextView(context).apply {
                         text = c.title.ifEmpty { "未命名对话" }
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                        setTextColor(0xFF111827.toInt())
+                        setTextColor(theme.textPrimary)
                         maxLines = 2
                     },
                     LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -273,7 +276,7 @@ class PanelView(
                     addView(
                         TextView(context).apply {
                             text = "★"
-                            setTextColor(0xFFF59E0B.toInt())
+                            setTextColor(theme.star)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                         },
                         LayoutParams(
@@ -286,7 +289,7 @@ class PanelView(
                     addView(
                         TextView(context).apply {
                             text = "[${c.folder}]"
-                            setTextColor(0xFF337BD6.toInt())
+                            setTextColor(theme.accent)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                             setPadding(context.dp(6), 0, 0, 0)
                         }
@@ -299,7 +302,7 @@ class PanelView(
                 TextView(context).apply {
                     text = "${Exporter.fmt(c.updatedAt)} · ${c.size} 条"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    setTextColor(0xFF9CA3AF.toInt())
+                    setTextColor(theme.textMuted)
                     setPadding(0, context.dp(4), 0, 0)
                 }
             )
@@ -314,7 +317,7 @@ class PanelView(
         parent.addView(card, lp)
     }
 
-    /** 详情：消息全文 + 操作 */
+    /** 详情：消息全文 + 操作 + 导出 + 一键分享 */
     private fun renderDetail(id: String) {
         val c = rt.store?.findById(id)
         if (c == null) {
@@ -326,7 +329,7 @@ class PanelView(
         body.addView(
             TextView(context).apply {
                 text = "‹ 返回列表"
-                setTextColor(0xFF337BD6.toInt())
+                setTextColor(theme.accent)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setPadding(0, 0, 0, context.dp(8))
                 setOnClickListener {
@@ -346,7 +349,14 @@ class PanelView(
                 rt.persistStore()
                 render()
             }, weight())
-            addView(btn("移动到文件夹") { showFolderPicker(c) }, weight())
+            addView(btn("重命名") {
+                promptText("重命名对话", c.title) { newTitle ->
+                    c.title = newTitle
+                    rt.persistStore()
+                    render()
+                }
+            }, weight())
+            addView(btn("文件夹") { showFolderPicker(c) }, weight())
             addView(btn("删除") {
                 rt.store?.remove(c.id)
                 rt.persistStore()
@@ -365,6 +375,14 @@ class PanelView(
         }
         body.addView(exp)
 
+        val shareRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            setPadding(0, context.dp(8), 0, 0)
+            addView(btn("分享文本") { shareMarkdown(c) }, weight())
+            addView(btn("分享长图") { sharePng(c) }, weight())
+        }
+        body.addView(shareRow)
+
         c.messages.forEach { addMsgView(it) }
     }
 
@@ -372,9 +390,9 @@ class PanelView(
         val box = LinearLayout(context).apply {
             orientation = VERTICAL
             background = round(
-                if (m.isUser) 0xFFE8F0FE.toInt() else 0xFFFFFFFF.toInt(),
+                if (m.isUser) theme.userCardBg else theme.cardBg,
                 12,
-                0xFFE5E7EB.toInt()
+                theme.border
             )
             setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
             setOnClickListener {
@@ -386,14 +404,14 @@ class PanelView(
                 TextView(context).apply {
                     text = if (m.isUser) "我 · 点击复制" else "Gemini · 点击复制"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setTextColor(if (m.isUser) 0xFF337BD6.toInt() else 0xFF9CA3AF.toInt())
+                    setTextColor(if (m.isUser) theme.accent else theme.textMuted)
                 }
             )
             addView(
                 TextView(context).apply {
                     text = m.text
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTextColor(0xFF1F2328.toInt())
+                    setTextColor(theme.textPrimary)
                     setPadding(0, context.dp(4), 0, 0)
                 }
             )
@@ -408,7 +426,7 @@ class PanelView(
         body.addView(box, lp)
     }
 
-    /** 收藏夹：支持横向滚动的文件夹筛选 */
+    /** 收藏夹：支持横向滚动的文件夹筛选 + 长按删除自定义文件夹 */
     private fun renderFolders() {
         val store = rt.store ?: return
         val chips = LinearLayout(context).apply {
@@ -423,19 +441,36 @@ class PanelView(
         }
         for (name in names) {
             val active = name == folderFilter
+            val removable = name != "全部" && name != "★ 星标" && name != "默认"
             val chip = TextView(context).apply {
                 text = name
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTextColor(if (active) 0xFFFFFFFF.toInt() else 0xFF4B5563.toInt())
+                setTextColor(if (active) 0xFFFFFFFF.toInt() else theme.textSecondary)
                 background = round(
-                    if (active) 0xFF337BD6.toInt() else 0xFFF3F4F6.toInt(),
+                    if (active) theme.accent else theme.chipBg,
                     14,
-                    0xFFE5E7EB.toInt()
+                    theme.border
                 )
                 setPadding(context.dp(12), context.dp(6), context.dp(12), context.dp(6))
                 setOnClickListener {
                     folderFilter = name
                     render()
+                }
+                if (removable) {
+                    setOnLongClickListener {
+                        AlertDialog.Builder(context)
+                            .setTitle("删除文件夹「$name」？")
+                            .setMessage("文件夹内的对话不会删除，只会被移出该分组。")
+                            .setPositiveButton("删除") { _, _ ->
+                                store.removeFolder(name)
+                                rt.persistStore()
+                                if (folderFilter == name) folderFilter = "全部"
+                                render()
+                            }
+                            .setNegativeButton("取消", null)
+                            .show()
+                        true
+                    }
                 }
             }
             val lp = LayoutParams(
@@ -463,8 +498,8 @@ class PanelView(
 
         body.addView(
             TextView(context).apply {
-                text = "＋ 新建文件夹"
-                setTextColor(0xFF337BD6.toInt())
+                text = "＋ 新建文件夹（长按自定义分组可删除）"
+                setTextColor(theme.accent)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setPadding(context.dp(4), context.dp(10), 0, context.dp(4))
                 setOnClickListener {
@@ -492,18 +527,19 @@ class PanelView(
         }
     }
 
-    /** 提示词库 */
+    /** 提示词库：支持 {变量} 占位符弹窗填空 */
     private fun renderPrompts() {
         val store = rt.store ?: return
         if (store.prompts.isEmpty()) {
-            hint("还没有保存的提示词。点下方「新增提示词」或直接「从输入框保存」。")
+            hint("还没有保存的提示词。支持 {主题} 这类变量占位符，点击时会自动弹窗填空。")
         }
         for (p in store.prompts) {
+            val vars = PromptTemplate.extractVariables(p.content)
             val row = LinearLayout(context).apply {
                 orientation = VERTICAL
-                background = round(0xFFFFFFFF.toInt(), 12, 0xFFE5E7EB.toInt())
+                background = round(theme.cardBg, 12, theme.border)
                 setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
-                setOnClickListener { insertPrompt(p) }
+                setOnClickListener { handlePromptClick(p) }
                 setOnLongClickListener {
                     showPromptMenu(p)
                     true
@@ -513,7 +549,7 @@ class PanelView(
                     TextView(context).apply {
                         text = p.title.ifEmpty { p.content }
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                        setTextColor(0xFF111827.toInt())
+                        setTextColor(theme.textPrimary)
                         maxLines = 1
                     }
                 )
@@ -521,16 +557,20 @@ class PanelView(
                     TextView(context).apply {
                         text = p.content
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                        setTextColor(0xFF6B7280.toInt())
+                        setTextColor(theme.textSecondary)
                         maxLines = 2
                         setPadding(0, context.dp(4), 0, 0)
                     }
                 )
                 addView(
                     TextView(context).apply {
-                        text = "点击插入输入框 · 长按编辑"
+                        text = if (vars.isEmpty()) {
+                            "点击插入输入框 · 长按编辑"
+                        } else {
+                            "含变量：${vars.joinToString(" / ") { "{$it}" }} · 点击填空插入"
+                        }
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                        setTextColor(0xFF9CA3AF.toInt())
+                        setTextColor(if (vars.isEmpty()) theme.textMuted else theme.accent)
                         setPadding(0, context.dp(6), 0, 0)
                     }
                 )
@@ -548,10 +588,10 @@ class PanelView(
             orientation = HORIZONTAL
             setPadding(0, context.dp(14), 0, 0)
             addView(btn("＋ 新增提示词") {
-                promptText("提示词内容", "") { content ->
+                promptTitleAndContent("新增提示词", "", "") { title, content ->
                     val p = Prompt(
                         id = UUID.randomUUID().toString(),
-                        title = if (content.length > 16) "${content.take(16)}…" else content,
+                        title = title.ifEmpty { if (content.length > 16) "${content.take(16)}…" else content },
                         content = content
                     )
                     store.prompts.add(p)
@@ -574,7 +614,7 @@ class PanelView(
                 text = "导出"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(0xFF111827.toInt())
+                setTextColor(theme.textPrimary)
                 setPadding(0, context.dp(4), 0, context.dp(8))
             }
         )
@@ -601,7 +641,7 @@ class PanelView(
                     val md = snapshot.joinToString("\n\n---\n\n") { Exporter.toMarkdown(it) }
                     val uri = Exporter.saveText(
                         appCtx,
-                        "voyagerx-all-${System.currentTimeMillis()}.md",
+                        "gemdock-all-${System.currentTimeMillis()}.md",
                         "text/markdown",
                         md
                     )
@@ -616,7 +656,7 @@ class PanelView(
                 toast("正在导出…")
                 rt.runIo {
                     val md = snapshot.joinToString("\n\n") { "## ${it.title}\n\n${it.content}" }
-                    val uri = Exporter.saveText(appCtx, "voyagerx-prompts.md", "text/markdown", md)
+                    val uri = Exporter.saveText(appCtx, "gemdock-prompts.md", "text/markdown", md)
                     rt.runMain {
                         toast(if (uri == null) "导出失败" else "已导出：${uri.lastPathSegment}")
                     }
@@ -631,7 +671,7 @@ class PanelView(
                 text = "设置"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(0xFF111827.toInt())
+                setTextColor(theme.textPrimary)
                 setPadding(0, context.dp(18), 0, context.dp(8))
             }
         )
@@ -641,7 +681,7 @@ class PanelView(
             rt.persistConfig()
             rt.persistStore()
         }
-        addSwitchRow("显示悬浮球", cfg.bubbleVisible) { v ->
+        addSwitchRow("显示边缘贴边条", cfg.bubbleVisible) { v ->
             cfg.bubbleVisible = v
             rt.persistConfig()
             rt.persistStore()
@@ -674,7 +714,7 @@ class PanelView(
             TextView(context).apply {
                 text = "数据目录：\n${rt.dir?.absolutePath ?: "-"}"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTextColor(0xFF9CA3AF.toInt())
+                setTextColor(theme.textMuted)
                 setPadding(0, context.dp(16), 0, 0)
             }
         )
@@ -682,7 +722,49 @@ class PanelView(
 
     // ------------------------------------------------------------------ 动作
 
-    private fun insertPrompt(p: Prompt) {
+    private fun handlePromptClick(p: Prompt) {
+        val vars = PromptTemplate.extractVariables(p.content)
+        if (vars.isEmpty()) {
+            insertText(p.content)
+            return
+        }
+        val box = LinearLayout(context).apply {
+            orientation = VERTICAL
+            val pad = context.dp(20)
+            setPadding(pad, context.dp(10), pad, 0)
+        }
+        val inputs = LinkedHashMap<String, EditText>()
+        for (v in vars) {
+            box.addView(
+                TextView(context).apply {
+                    text = v
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setPadding(0, context.dp(8), 0, context.dp(2))
+                }
+            )
+            val et = EditText(context).apply {
+                hint = "输入 $v"
+                isSingleLine = true
+            }
+            inputs[v] = et
+            box.addView(
+                et,
+                LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+        }
+        val scroll = ScrollView(context).apply { addView(box) }
+        AlertDialog.Builder(context)
+            .setTitle(p.title.ifEmpty { "填写提示词变量" })
+            .setView(scroll)
+            .setPositiveButton("插入") { _, _ ->
+                val values = inputs.mapValues { it.value.text.toString().trim() }
+                insertText(PromptTemplate.render(p.content, values))
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun insertText(text: String) {
         val a = rt.activity
         if (a == null) {
             toast("没有可用界面")
@@ -690,14 +772,15 @@ class PanelView(
         }
         val et = ViewUtil.findEditText(a.window?.decorView, rt.config?.inputClass.orEmpty())
         if (et != null) {
-            et.setText(p.content)
-            et.setSelection(p.content.length)
+            et.setText(text)
+            et.setSelection(text.length)
             et.requestFocus()
             val imm = a.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.showSoftInput(et, 0)
+            OverlayController.closePanel()
             toast("已插入输入框")
         } else {
-            copyToClipboard(p.content)
+            copyToClipboard(text)
             toast("没找到输入框，已复制到剪贴板")
         }
     }
@@ -729,7 +812,10 @@ class PanelView(
         val items = arrayOf(
             "打开",
             if (c.starred) "取消星标" else "加星标",
+            "重命名",
             "移动到文件夹",
+            "分享文本",
+            "分享长图",
             "导出 MD",
             "导出 JSON",
             "导出长图",
@@ -749,10 +835,18 @@ class PanelView(
                         render()
                     }
 
-                    2 -> showFolderPicker(c)
-                    3 -> exportMd(c)
-                    4 -> exportJson(c)
-                    5 -> exportPng(c)
+                    2 -> promptText("重命名对话", c.title) { newTitle ->
+                        c.title = newTitle
+                        rt.persistStore()
+                        render()
+                    }
+
+                    3 -> showFolderPicker(c)
+                    4 -> shareMarkdown(c)
+                    5 -> sharePng(c)
+                    6 -> exportMd(c)
+                    7 -> exportJson(c)
+                    8 -> exportPng(c)
                     else -> {
                         rt.store?.remove(c.id)
                         rt.persistStore()
@@ -764,14 +858,14 @@ class PanelView(
     }
 
     private fun showPromptMenu(p: Prompt) {
-        val items = arrayOf("插入输入框", "编辑", "复制", "删除")
+        val items = arrayOf("插入输入框", "编辑", "复制原文", "删除")
         AlertDialog.Builder(context)
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> insertPrompt(p)
-                    1 -> promptText("编辑提示词", p.content) { content ->
+                    0 -> handlePromptClick(p)
+                    1 -> promptTitleAndContent("编辑提示词", p.title, p.content) { title, content ->
                         p.content = content
-                        p.title = if (content.length > 16) "${content.take(16)}…" else content
+                        p.title = title.ifEmpty { if (content.length > 16) "${content.take(16)}…" else content }
                         rt.persistStore()
                         render()
                     }
@@ -816,8 +910,9 @@ class PanelView(
     private fun promptText(title: String, initial: String, onOk: (String) -> Unit) {
         val input = EditText(context).apply {
             setText(initial)
+            setSelection(initial.length)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            minLines = 3
+            minLines = 2
         }
         val pad = context.dp(20)
         val wrap = FrameLayout(context).apply {
@@ -839,6 +934,91 @@ class PanelView(
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    private fun promptTitleAndContent(
+        dialogTitle: String,
+        initialTitle: String,
+        initialContent: String,
+        onOk: (String, String) -> Unit
+    ) {
+        val titleInput = EditText(context).apply {
+            hint = "标题（可留空，自动截取）"
+            setText(initialTitle)
+            isSingleLine = true
+        }
+        val contentInput = EditText(context).apply {
+            hint = "提示词正文（支持 {变量} 占位符）"
+            setText(initialContent)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 3
+        }
+        val pad = context.dp(20)
+        val box = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(pad, context.dp(10), pad, 0)
+            addView(titleInput)
+            addView(
+                contentInput,
+                LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = context.dp(8)
+                }
+            )
+        }
+        AlertDialog.Builder(context)
+            .setTitle(dialogTitle)
+            .setView(box)
+            .setPositiveButton("保存") { _, _ ->
+                val c = contentInput.text.toString().trim()
+                if (c.isNotEmpty()) onOk(titleInput.text.toString().trim(), c)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun shareMarkdown(c: Conv) {
+        val act = rt.activity ?: return
+        val md = Exporter.toMarkdown(c)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, c.title.ifEmpty { "GemDock 对话" })
+            putExtra(Intent.EXTRA_TEXT, md)
+        }
+        runCatching {
+            act.startActivity(Intent.createChooser(intent, "分享对话文本"))
+        }.onFailure {
+            copyToClipboard(md)
+            toast("无法调起分享，已复制到剪贴板")
+        }
+    }
+
+    private fun sharePng(c: Conv) {
+        val act = rt.activity ?: return
+        val appCtx = context.applicationContext
+        toast("正在生成长图…")
+        rt.runIo {
+            val uri = Exporter.savePng(appCtx, c)
+            rt.runMain {
+                if (uri == null) {
+                    toast("生成长图失败")
+                    return@runMain
+                }
+                if (uri.scheme == "content") {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/png"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    runCatching {
+                        act.startActivity(Intent.createChooser(intent, "分享对话长图"))
+                    }.onFailure {
+                        toast("已保存长图：${uri.lastPathSegment}")
+                    }
+                } else {
+                    toast("已保存长图：${uri.lastPathSegment}")
+                }
+            }
+        }
     }
 
     private fun exportMd(c: Conv) {
@@ -881,7 +1061,7 @@ class PanelView(
 
     private fun copyToClipboard(text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText("VoyagerX", text))
+        cm?.setPrimaryClip(ClipData.newPlainText("GemDock", text))
     }
 
     private fun hint(s: String) {
@@ -889,7 +1069,7 @@ class PanelView(
             TextView(context).apply {
                 text = s
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTextColor(0xFF6B7280.toInt())
+                setTextColor(theme.textSecondary)
                 setPadding(0, context.dp(24), 0, 0)
             }
         )
@@ -902,9 +1082,9 @@ class PanelView(
     private fun btn(label: String, onClick: (View) -> Unit): TextView = TextView(context).apply {
         text = label
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-        setTextColor(0xFF1F2328.toInt())
+        setTextColor(theme.textPrimary)
         gravity = Gravity.CENTER
-        background = round(0xFFFFFFFF.toInt(), 12, 0xFFE5E7EB.toInt())
+        background = round(theme.cardBg, 12, theme.border)
         setPadding(context.dp(8), context.dp(12), context.dp(8), context.dp(12))
         setOnClickListener(onClick)
     }
@@ -919,7 +1099,7 @@ class PanelView(
                 TextView(context).apply {
                     text = label
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTextColor(0xFF1F2328.toInt())
+                    setTextColor(theme.textPrimary)
                 },
                 LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             )
@@ -929,13 +1109,13 @@ class PanelView(
                 TextView(context).apply {
                     text = if (current) "已开启" else "已关闭"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    setTextColor(if (current) 0xFF16A34A.toInt() else 0xFF9CA3AF.toInt())
+                    setTextColor(if (current) theme.switchOn else theme.textMuted)
                     setPadding(context.dp(12), context.dp(6), context.dp(12), context.dp(6))
-                    background = round(0xFFF3F4F6.toInt(), 12, 0xFFE5E7EB.toInt())
+                    background = round(theme.chipBg, 12, theme.border)
                     setOnClickListener {
                         current = !current
                         text = if (current) "已开启" else "已关闭"
-                        setTextColor(if (current) 0xFF16A34A.toInt() else 0xFF9CA3AF.toInt())
+                        setTextColor(if (current) theme.switchOn else theme.textMuted)
                         onChange(current)
                     }
                 }

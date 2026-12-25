@@ -139,6 +139,13 @@ class Store {
         }
     }
 
+    @Synchronized
+    fun removeFolder(name: String) {
+        if (name == "默认") return
+        folders.remove(name)
+        conversations.forEach { if (it.folder == name) it.folder = "" }
+    }
+
     companion object {
         private const val TAG = "VoyagerX/Store"
         private const val MERGE_WINDOW_MS = 30 * 60 * 1000L

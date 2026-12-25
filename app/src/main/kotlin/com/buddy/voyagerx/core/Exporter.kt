@@ -130,7 +130,7 @@ object Exporter {
         var height = pad + titleLayout.height + 16
 
         val metaLayout = buildLayout(
-            "VoyagerX · ${fmt(c.updatedAt)} · ${c.size} 条",
+            "GemDock · ${fmt(c.updatedAt)} · ${c.size} 条",
             labelPaint,
             IMG_WIDTH - pad * 2
         )

@@ -23,8 +23,8 @@ android {
         applicationId = "com.buddy.voyagerx"
         minSdk = 26 // libxposed api 最低要求 Android 8.0
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         setProperty("archivesBaseName", "GemDock-v$versionName")
     }
 

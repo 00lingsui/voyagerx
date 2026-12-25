@@ -5,6 +5,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -12,12 +13,15 @@ import com.buddy.voyagerx.util.dp
 
 /**
  * 唯一带图标的 Activity：安装后点开它，可以确认模块状态与使用方式。
- * 真正的功能面板在 Gemini App 内部（悬浮球唤起）。
+ * 真正的功能面板在 Gemini App 内部（边缘贴边细条唤起）。
  */
 class LauncherActivity : Activity() {
 
+    private lateinit var theme: PanelTheme
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        theme = PanelTheme.of(this)
         title = "GemDock"
 
         val box = LinearLayout(this).apply {
@@ -28,7 +32,8 @@ class LauncherActivity : Activity() {
             addView(
                 sectionBody(
                     "Gemini Android 端本地侧栏增强模块。屏幕边缘的蓝色细条由模块注入到 Gemini 内部，" +
-                        "轻点展开侧栏：时间线 / 收藏夹 / 提示词 / 导出；上下拖动可调整位置，拖到对侧自动贴边。"
+                        "轻点展开侧栏：时间线搜索 / 收藏夹 / 提示词变量模板 / 导出与一键分享；" +
+                        "上下拖动可调整位置，拖到对侧自动贴边。"
                 )
             )
 
@@ -39,7 +44,7 @@ class LauncherActivity : Activity() {
                         "   （说明：Android 端 Gemini 图标只是启动壳，实际对话界面运行在 Google App 进程内，必须勾选 Google 才会生效！）\n" +
                         "2. 强制停止 Google 和 Gemini，再重新打开 Gemini，屏幕边缘会出现蓝色贴边细条。\n" +
                         "3. 轻点边缘细条 → 侧栏里点「抓取当前对话」即可保存快照。\n" +
-                        "4. 导出走系统下载目录：Download/GemDock（长图在 Pictures/GemDock）。"
+                        "4. 导出走系统下载目录：Download/GemDock（长图在 Pictures/GemDock），也可直接一键分享文本或长图。"
                 )
             )
 
@@ -73,9 +78,10 @@ class LauncherActivity : Activity() {
         }
 
         val scroll = ScrollView(this).apply {
+            setBackgroundColor(theme.bg)
             addView(
                 box,
-                android.widget.FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
@@ -93,7 +99,7 @@ class LauncherActivity : Activity() {
     private fun sectionTitle(text: String): TextView = TextView(this).apply {
         this.text = text
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-        setTextColor(0xFF111827.toInt())
+        setTextColor(theme.textPrimary)
         setTypeface(null, Typeface.BOLD)
         setPadding(0, dp(18), 0, dp(8))
     }
@@ -101,7 +107,7 @@ class LauncherActivity : Activity() {
     private fun sectionBody(text: String): TextView = TextView(this).apply {
         this.text = text
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-        setTextColor(0xFF374151.toInt())
+        setTextColor(theme.textSecondary)
         setLineSpacing(4f, 1.05f)
         setTextIsSelectable(true)
     }

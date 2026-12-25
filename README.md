@@ -1,7 +1,7 @@
-# VoyagerX — Gemini Voyager 风格 Xposed 模块（Android）
+# GemDock — Gemini Android 原生侧栏增强模块（Xposed）
 
-对标浏览器扩展 **Gemini Voyager** 的 Android 端实现：用 LSPosed 把增强面板**注入 Gemini 官方 App 内部**，
-提供 **对话时间线 / 收藏夹 / 提示词库 / 导出（MD·JSON·长图）** 四件套。
+对标浏览器扩展 **Gemini Voyager** 的 Android 端实现（包名保留 `com.buddy.voyagerx`）：用 LSPosed 把贴边细线与增强侧栏**注入 Gemini 内部**，
+提供 **对话时间线搜索 / 收藏夹与文件夹管理 / 提示词变量模板 / 导出（MD·JSON·长图）与一键分享 / 深浅色模式自适应**。
 
 > 非官方项目，与 Google 无任何关联。只处理你自己屏幕上可见的界面文本，不读账号凭据、不改网络请求、**不联网**（APK 未声明 INTERNET 权限）。
 
@@ -15,14 +15,15 @@
 1. Gemini App 迭代极快，混淆类名随时变，Hook 立刻失效；
 2. 你必须先有 jadx 出来的类名才能写代码，否则模块根本没法开工。
 
-所以 VoyagerX 走的是**另一条路**：
+所以 GemDock 走的是**另一条路**：
 
 | 维度 | 做法 |
 |---|---|
-| 钩子对象 | 只钩 `android.app.Activity` 的 `onResume/onPause/onDestroy`（框架层，永不变） |
+| 钩子对象 | 只钩 `android.app.Activity` 的 `onResume/onPause/onDestroy/onWindowFocusChanged`（框架层，永不变） |
+| 宿主进程 | 同时挂载 Google App（`com.google.android.googlequicksearchbox`）与 Gemini 启动壳（`com.google.android.apps.bard`），双 API 兼容（现代 libxposed API 102 + 传统 API 82/93） |
 | 提取对话 | 两条通用策略并行，取结果更多的一条：<br>① **视图树**：找出"含最多长文本子节点"的 ViewGroup 当对话列表；<br>② **无障碍语义树**：`AccessibilityNodeProvider` 读叶子节点文本（Jetpack Compose 界面也读得到） |
 | 角色判定 | 几何启发式：气泡窄且靠右 → 用户；接近满宽 → 模型。可在配置里用类名强制指定 |
-| UI 注入 | 直接 `addView` 到 Gemini 的 DecorView，**不申请悬浮窗权限**，只出现在 Gemini 内 |
+| UI 注入 | 直接 `addView` 到宿主 DecorView，贴边显示为纤细圆角竖线，**不申请悬浮窗权限**，自动适配系统深浅色模式 |
 | 精度不够时 | 打开**探针模式**导出候选类名/资源 id，你在 jadx 里搜到后填进 `voyager_config.json`，即从"启发式"切到"精确" |
 
 代价是：**长图导出是文本重排版，不是原界面截图**（Compose 界面无法可靠整屏截取）。
@@ -32,14 +33,14 @@
 
 ## 2. 功能清单
 
-| 功能 | 说明 | 对应 Voyager |
-|---|---|---|
-| 对话时间线 | 按天分组的历史对话，点开看全文，**离开页面自动保存**或手动抓取 | Conversations timeline |
-| 收藏 / 文件夹 | 加星标、自建文件夹归类，筛选查看 | Folders / Starred |
-| 导出 | Markdown / JSON / **长图 PNG**（900px 宽，自动换行，超 9000px 截断） | Export MD / PNG / JSON |
-| 提示词库 | 一键插入 Gemini 输入框；也可把当前输入框内容存成提示词 | Prompt library |
+| 功能 | 说明 |
+|---|---|
+| 对话时间线 + 搜索 | 按天分组的历史对话，支持关键词实时搜索、重命名、点击单条消息复制，离开页面自动保存 |
+| 收藏 / 文件夹 | 加星标、自建与长按删除自定义文件夹、横向滚动筛选 |
+| 导出与一键分享 | Markdown / JSON / **长图 PNG**（900px 宽，自动换行），支持系统一键分享文本或长图 |
+| 提示词变量模板 | 支持 `{主题}` / `{语言}` 等变量占位符弹窗填空，一键插入 Gemini 输入框或从输入框保存 |
 
-导出落盘位置：文本 → `Download/VoyagerX/`，长图 → `Pictures/VoyagerX/`（Android 10+ 走 MediaStore，无需存储权限）。
+导出落盘位置：文本 → `Download/GemDock/`，长图 → `Pictures/GemDock/`（Android 10+ 走 MediaStore，无需存储权限）。
 
 ---
 
