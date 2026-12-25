@@ -31,6 +31,9 @@ class VoyagerRuntime private constructor() {
     private var activityRef: WeakReference<Activity>? = null
     private var storeFile: File? = null
     private var configFile: File? = null
+    private var quotaFile: File? = null
+
+    val quotaObserver: QuotaObserver = QuotaObserver(this)
 
     @Volatile
     var inited: Boolean = false
@@ -40,6 +43,9 @@ class VoyagerRuntime private constructor() {
         private set
 
     var config: Config? = null
+        private set
+
+    var quota: QuotaStore? = null
         private set
 
     var dir: File? = null
@@ -54,6 +60,7 @@ class VoyagerRuntime private constructor() {
         runCatching {
             init(activity.applicationContext)
             activityRef = WeakReference(activity)
+            quotaObserver.start(activity)
             if (config?.bubbleVisible == true) {
                 OverlayController.attach(activity, this)
             } else {
@@ -64,6 +71,7 @@ class VoyagerRuntime private constructor() {
 
     fun onActivityPause(activity: Activity) {
         try {
+            quotaObserver.stop(activity)
             if (!inited) return
             if (this.activity === activity && config?.autoSnapshot == true) {
                 capture(notify = false)
@@ -79,6 +87,7 @@ class VoyagerRuntime private constructor() {
         runCatching {
             init(activity.applicationContext)
             activityRef = WeakReference(activity)
+            quotaObserver.start(activity)
             if (config?.bubbleVisible == true) {
                 OverlayController.attach(activity, this)
             }
@@ -86,6 +95,7 @@ class VoyagerRuntime private constructor() {
     }
 
     fun onActivityDestroy(activity: Activity) {
+        quotaObserver.stop(activity)
         OverlayController.detach(activity)
         if (this.activity === activity) {
             activityRef = null
@@ -101,16 +111,19 @@ class VoyagerRuntime private constructor() {
             dir = dataDir
             storeFile = File(dataDir, "voyager_store.json")
             configFile = File(dataDir, "voyager_config.json")
+            quotaFile = File(dataDir, "voyager_quota.json")
             val loadedStore = Store.load(storeFile)
             val loadedConfig = Config.load(configFile)
+            val loadedQuota = QuotaStore.load(quotaFile)
             loadedStore.autoSnapshot = loadedConfig.autoSnapshot
             loadedStore.bubbleVisible = loadedConfig.bubbleVisible
             store = loadedStore
             config = loadedConfig
+            quota = loadedQuota
             inited = true
             Log.i(
                 TAG,
-                "init done, data dir=${dataDir.absolutePath} convs=${loadedStore.conversations.size} prompts=${loadedStore.prompts.size}"
+                "init done, data dir=${dataDir.absolutePath} convs=${loadedStore.conversations.size} prompts=${loadedStore.prompts.size} quotaModels=${loadedQuota.models.size}"
             )
             if (loadedConfig.probe) {
                 val appCtx = ctx.applicationContext
@@ -163,7 +176,18 @@ class VoyagerRuntime private constructor() {
         }
     }
 
+    fun persistQuota() {
+        val q = quota ?: return
+        val f = quotaFile ?: return
+        val json = synchronized(lock) { q.toJson().toString() }
+        runIo {
+            runCatching { Store.write(f, json) }
+                .onFailure { Log.e(TAG, "async save quota failed", it) }
+        }
+    }
+
     private fun shutdown() {
+        quotaObserver.stop()
         runCatching { ioExecutor.shutdown() }
     }
 

@@ -31,6 +31,7 @@ object OverlayController {
     private var hostRef: WeakReference<Activity>? = null
     private var rootRef: WeakReference<ViewGroup>? = null
     private var handleRef: WeakReference<View>? = null
+    private var barRef: WeakReference<View>? = null
     private var panelRef: WeakReference<View>? = null
     private var scrimRef: WeakReference<View>? = null
 
@@ -46,10 +47,11 @@ object OverlayController {
                 if (activity.isFinishing || activity.isDestroyed) return@post
                 val root = activity.window?.decorView as? ViewGroup ?: return@post
 
-                // 已挂载在同一个 Activity 且仍在视图树中：只需置顶即可
+                // 已挂载在同一个 Activity 且仍在视图树中：只需置顶并刷新颜色即可
                 val existing = handleRef?.get()
                 if (hostRef?.get() === activity && existing != null && existing.parent === root) {
                     existing.bringToFront()
+                    barRef?.get()?.background = edgeBarDrawable(activity, rt, dragging = false)
                     return@post
                 }
 
@@ -76,7 +78,7 @@ object OverlayController {
 
                 // 视觉上的贴边细线（5dp × 56dp），放在 24dp × 76dp 透明触摸容器内，兼顾美观与易点
                 val bar = View(activity).apply {
-                    background = edgeBarDrawable(activity, dragging = false)
+                    background = edgeBarDrawable(activity, rt, dragging = false)
                 }
                 val barLp = FrameLayout.LayoutParams(
                     activity.dp(5),
@@ -94,12 +96,13 @@ object OverlayController {
                     translationZ = activity.dp(24).toFloat()
                     addView(bar, barLp)
                     setOnClickListener { togglePanel(activity, rt) }
-                    setOnTouchListener(Dragger(lp, bar, barLp, activity, minTop, maxTop))
+                    setOnTouchListener(Dragger(lp, bar, barLp, activity, rt, minTop, maxTop))
                 }
 
                 root.addView(container, lp)
                 container.bringToFront()
                 handleRef = WeakReference(container)
+                barRef = WeakReference(bar)
 
                 // 宿主 Compose 根节点有时在 onResume 后稍晚插入，延迟再置顶一次确保不被盖住
                 decor.postDelayed({
@@ -111,6 +114,16 @@ object OverlayController {
 
                 Log.i(TAG, "edge handle attached to ${activity.javaClass.name}")
             }.onFailure { Log.e(TAG, "attach failed", it) }
+        }
+    }
+
+    /** 根据当前模型剩余额度刷新贴边条颜色（蓝=正常 / 橙=低余量 / 红=已用尽或限流） */
+    fun refreshHandleStyle(activity: Activity?, rt: VoyagerRuntime) {
+        if (activity == null) return
+        runOnUi(activity) {
+            if (hostRef?.get() === activity) {
+                barRef?.get()?.background = edgeBarDrawable(activity, rt, dragging = false)
+            }
         }
     }
 
@@ -133,6 +146,7 @@ object OverlayController {
             panelRef = null
             scrimRef = null
             handleRef = null
+            barRef = null
             rootRef = null
             hostRef = null
         }.onFailure { Log.e(TAG, "detach failed", it) }
@@ -202,13 +216,21 @@ object OverlayController {
         activity.runOnUiThread(block)
     }
 
-    private fun edgeBarDrawable(activity: Activity, dragging: Boolean): GradientDrawable =
-        GradientDrawable().apply {
+    private fun edgeBarDrawable(activity: Activity, rt: VoyagerRuntime, dragging: Boolean): GradientDrawable {
+        val active = rt.quota?.activeModel()
+        val baseRgb = when {
+            active != null && (active.isRateLimited() || active.remaining() == 0) -> 0x00EF4444
+            active != null && active.remaining() <= (active.limit * 0.2f).toInt().coerceAtLeast(1) -> 0x00F59E0B
+            else -> 0x00337BD6
+        }
+        val alpha = if (dragging) 0xF0000000.toInt() else 0xCC000000.toInt()
+        return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = activity.dp(4).toFloat()
-            setColor(if (dragging) 0xF0337BD6.toInt() else 0xCC337BD6.toInt())
+            setColor(alpha or baseRgb)
             setStroke(activity.dp(1).coerceAtLeast(1), 0x80FFFFFF.toInt())
         }
+    }
 
     @Suppress("DEPRECATION")
     internal fun statusBarHeight(root: View, activity: Activity): Int {
@@ -244,6 +266,7 @@ object OverlayController {
         private val bar: View,
         private val barLp: FrameLayout.LayoutParams,
         private val activity: Activity,
+        private val rt: VoyagerRuntime,
         private val minTop: Int,
         private val maxTop: Int
     ) : View.OnTouchListener {
@@ -273,7 +296,7 @@ object OverlayController {
                         barLp.width = activity.dp(8)
                         barLp.height = activity.dp(64)
                         bar.layoutParams = barLp
-                        bar.background = edgeBarDrawable(activity, dragging = true)
+                        bar.background = edgeBarDrawable(activity, rt, dragging = true)
                     }
                     if (dragging) {
                         val dm = activity.resources.displayMetrics
@@ -304,7 +327,7 @@ object OverlayController {
                         barLp.marginStart = if (dockedRight) 0 else activity.dp(2)
                         barLp.marginEnd = if (dockedRight) activity.dp(2) else 0
                         bar.layoutParams = barLp
-                        bar.background = edgeBarDrawable(activity, dragging = false)
+                        bar.background = edgeBarDrawable(activity, rt, dragging = false)
 
                         savedTopMargin = lp.topMargin
                     }

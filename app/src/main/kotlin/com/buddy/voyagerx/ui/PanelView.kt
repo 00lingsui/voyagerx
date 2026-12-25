@@ -23,8 +23,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.buddy.voyagerx.core.Exporter
+import com.buddy.voyagerx.core.ModelQuota
 import com.buddy.voyagerx.core.Probe
 import com.buddy.voyagerx.core.PromptTemplate
+import com.buddy.voyagerx.core.QuotaStore
 import com.buddy.voyagerx.core.VoyagerRuntime
 import com.buddy.voyagerx.data.Conv
 import com.buddy.voyagerx.data.Msg
@@ -126,15 +128,15 @@ class PanelView(
     // ------------------------------------------------------------------ 页签
 
     private fun buildTabs() {
-        val names = arrayOf("时间线", "收藏夹", "提示词", "导出")
+        val names = arrayOf("额度", "时间线", "收藏夹", "提示词", "导出")
         tabs.removeAllViews()
         names.forEachIndexed { idx, name ->
             val active = idx == tabIndex
             val tab = TextView(context).apply {
                 text = name
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 gravity = Gravity.CENTER
-                setPadding(context.dp(6), context.dp(8), context.dp(6), context.dp(8))
+                setPadding(context.dp(4), context.dp(8), context.dp(4), context.dp(8))
                 setTextColor(if (active) 0xFFFFFFFF.toInt() else theme.textSecondary)
                 background = GradientDrawable().apply {
                     cornerRadius = context.dp(14).toFloat()
@@ -160,11 +162,278 @@ class PanelView(
             return
         }
         when (tabIndex) {
-            0 -> renderTimeline()
-            1 -> renderFolders()
-            2 -> renderPrompts()
+            0 -> renderQuota()
+            1 -> renderTimeline()
+            2 -> renderFolders()
+            3 -> renderPrompts()
             else -> renderExport()
         }
+    }
+
+    /** 额度页：自动按模型计次 + 剩余进度条 + 重置倒计时 + 限流校准 */
+    private fun renderQuota() {
+        val qs = rt.quota ?: return
+        val now = System.currentTimeMillis()
+        val active = qs.activeModel()
+
+        // 顶部概览卡片
+        val summary = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = round(theme.userCardBg, 14, theme.border)
+            setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
+
+            addView(
+                TextView(context).apply {
+                    text = "当前识别模型：${active.label}"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(theme.textPrimary)
+                }
+            )
+            addView(
+                TextView(context).apply {
+                    val rem = active.remaining(now)
+                    val status = if (active.isRateLimited(now)) {
+                        "官方限流中 · 约 ${QuotaStore.formatDuration(active.resetRemainingMs(now))} 后重置"
+                    } else {
+                        "剩余 $rem / ${active.limit} · 今日总计 ${qs.totalUsedToday(now)} 次"
+                    }
+                    text = status
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextColor(if (active.isRateLimited(now)) 0xFFEF4444.toInt() else theme.textSecondary)
+                    setPadding(0, context.dp(4), 0, context.dp(10))
+                }
+            )
+            val quickRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                addView(btn("＋ 记一次 (${active.label})") {
+                    qs.adjust(active.key, +1)
+                    rt.persistQuota()
+                    OverlayController.refreshHandleStyle(rt.activity, rt)
+                    render()
+                }, weight())
+                addView(btn("刷新识别") {
+                    rt.activity?.let { act ->
+                        rt.quotaObserver.refreshNow(act)
+                        toast("当前模型：${qs.activeModel().label}")
+                        render()
+                    }
+                }, weight())
+            }
+            addView(quickRow)
+        }
+        body.addView(
+            summary,
+            LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = context.dp(6)
+            }
+        )
+
+        // 各模型额度卡片（当前活跃模型排最前）
+        val sorted = qs.models.sortedByDescending { it.key == qs.activeModelKey }
+        for (m in sorted) {
+            addQuotaCard(m, m.key == qs.activeModelKey, now)
+        }
+
+        body.addView(
+            TextView(context).apply {
+                text = "说明：在 Gemini 发消息时自动按顶部栏模型计次；若界面出现限流提示会自动校准重置倒计时。不同账号/订阅等级额度不同，可点各卡片「设置」自定义上限与周期。"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTextColor(theme.textMuted)
+                setPadding(0, context.dp(12), 0, 0)
+            }
+        )
+    }
+
+    private fun addQuotaCard(m: ModelQuota, isActive: Boolean, now: Long) {
+        val qs = rt.quota ?: return
+        val used = m.used(now)
+        val rem = m.remaining(now)
+        val limited = m.isRateLimited(now)
+        val ratio = if (limited) 1f else (used.toFloat() / m.limit.coerceAtLeast(1)).coerceIn(0f, 1f)
+        val barColor = when {
+            limited || rem == 0 -> 0xFFEF4444.toInt()
+            ratio >= 0.8f -> 0xFFF59E0B.toInt()
+            else -> theme.accent
+        }
+
+        val card = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = round(theme.cardBg, 14, if (isActive) theme.accent else theme.border)
+            setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
+
+            // 标题行：模型名 + 剩余/上限
+            val topLine = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(
+                    TextView(context).apply {
+                        text = buildString {
+                            append(m.label)
+                            if (isActive) append(" · 当前")
+                            if (limited) append(" · 限流中")
+                        }
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(if (limited) 0xFFEF4444.toInt() else theme.textPrimary)
+                    },
+                    LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                )
+                addView(
+                    TextView(context).apply {
+                        text = "剩余 $rem / ${m.limit}"
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(barColor)
+                    }
+                )
+            }
+            addView(topLine)
+
+            // 进度条
+            val barH = context.dp(7)
+            val track = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                background = GradientDrawable().apply {
+                    cornerRadius = barH.toFloat()
+                    setColor(theme.chipBg)
+                }
+                val usedWeight = ratio.coerceIn(0f, 1f)
+                if (usedWeight > 0f) {
+                    addView(
+                        View(context).apply {
+                            background = GradientDrawable().apply {
+                                cornerRadius = barH.toFloat()
+                                setColor(barColor)
+                            }
+                        },
+                        LayoutParams(0, barH, usedWeight)
+                    )
+                }
+                if (usedWeight < 1f) {
+                    addView(View(context), LayoutParams(0, barH, 1f - usedWeight))
+                }
+            }
+            addView(
+                track,
+                LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barH).apply {
+                    topMargin = context.dp(8)
+                }
+            )
+
+            // 倒计时与周期信息
+            val resetMs = m.resetRemainingMs(now)
+            val winLabel = if (m.windowMinutes % 60 == 0) "${m.windowMinutes / 60}h" else "${m.windowMinutes}m"
+            addView(
+                TextView(context).apply {
+                    text = if (limited) {
+                        "已触发官方限流 · 约 ${QuotaStore.formatDuration(resetMs)} 后恢复（周期 $winLabel）"
+                    } else if (resetMs > 0L) {
+                        "已用 $used 次 · 下次恢复：${QuotaStore.formatDuration(resetMs)}（周期 $winLabel）"
+                    } else {
+                        "已用 0 次 · 周期 $winLabel"
+                    }
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTextColor(theme.textMuted)
+                    setPadding(0, context.dp(6), 0, 0)
+                }
+            )
+            if (limited && m.limitBanner.isNotEmpty()) {
+                addView(
+                    TextView(context).apply {
+                        text = "提示：${m.limitBanner}"
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        setTextColor(0xFFEF4444.toInt())
+                        maxLines = 2
+                        setPadding(0, context.dp(2), 0, 0)
+                    }
+                )
+            }
+
+            // 快捷操作行
+            val ops = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                setPadding(0, context.dp(8), 0, 0)
+                addView(smallBtn("-1") {
+                    qs.adjust(m.key, -1)
+                    rt.persistQuota()
+                    OverlayController.refreshHandleStyle(rt.activity, rt)
+                    render()
+                }, weight())
+                addView(smallBtn("+1") {
+                    qs.adjust(m.key, +1)
+                    rt.persistQuota()
+                    OverlayController.refreshHandleStyle(rt.activity, rt)
+                    render()
+                }, weight())
+                addView(smallBtn("重置") {
+                    qs.resetModel(m.key)
+                    rt.persistQuota()
+                    OverlayController.refreshHandleStyle(rt.activity, rt)
+                    render()
+                }, weight())
+                addView(smallBtn("设置") {
+                    showQuotaRuleDialog(m)
+                }, weight())
+            }
+            addView(ops)
+        }
+
+        body.addView(
+            card,
+            LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = context.dp(8)
+            }
+        )
+    }
+
+    private fun smallBtn(label: String, onClick: (View) -> Unit): TextView = TextView(context).apply {
+        text = label
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setTextColor(theme.textPrimary)
+        gravity = Gravity.CENTER
+        background = round(theme.chipBg, 10, theme.border)
+        setPadding(context.dp(4), context.dp(6), context.dp(4), context.dp(6))
+        setOnClickListener(onClick)
+    }
+
+    private fun showQuotaRuleDialog(m: ModelQuota) {
+        val qs = rt.quota ?: return
+        val limitInput = EditText(context).apply {
+            hint = "额度上限（次）"
+            setText(m.limit.toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        val hoursInput = EditText(context).apply {
+            hint = "重置周期（小时，如 3 或 24）"
+            setText((m.windowMinutes / 60).coerceAtLeast(1).toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        val pad = context.dp(20)
+        val box = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(pad, context.dp(10), pad, 0)
+            addView(TextView(context).apply { text = "额度上限（次）" })
+            addView(limitInput)
+            addView(TextView(context).apply {
+                text = "重置周期（小时）"
+                setPadding(0, context.dp(8), 0, 0)
+            })
+            addView(hoursInput)
+        }
+        AlertDialog.Builder(context)
+            .setTitle("设置 ${m.label} 额度")
+            .setView(box)
+            .setPositiveButton("保存") { _, _ ->
+                val lim = limitInput.text.toString().toIntOrNull() ?: m.limit
+                val hrs = hoursInput.text.toString().toIntOrNull() ?: (m.windowMinutes / 60).coerceAtLeast(1)
+                qs.updateRule(m.key, lim, hrs * 60)
+                rt.persistQuota()
+                OverlayController.refreshHandleStyle(rt.activity, rt)
+                render()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     /** 时间线：支持搜索过滤 + 按天分组 */

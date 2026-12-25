@@ -31,9 +31,9 @@ class LauncherActivity : Activity() {
             addView(sectionTitle("GemDock"))
             addView(
                 sectionBody(
-                    "Gemini Android 端本地侧栏增强模块。屏幕边缘的蓝色细条由模块注入到 Gemini 内部，" +
-                        "轻点展开侧栏：时间线搜索 / 收藏夹 / 提示词变量模板 / 导出与一键分享；" +
-                        "上下拖动可调整位置，拖到对侧自动贴边。"
+                    "Gemini Android 端本地额度与侧栏增强模块。屏幕边缘的贴边细条由模块注入到 Gemini 内部，" +
+                        "轻点展开侧栏：模型额度统计与限流倒计时 / 时间线搜索 / 收藏夹 / 提示词变量模板 / 导出与分享。\n" +
+                        "贴边细条颜色随当前模型剩余额度自动变化：蓝色=充足，橙色=低余量，红色=已用尽/限流中。"
                 )
             )
 
