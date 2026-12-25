@@ -1,11 +1,9 @@
 package com.buddy.voyagerx.ui
 
 import android.app.Activity
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.util.Log
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -13,17 +11,17 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.FrameLayout
-import android.widget.TextView
 import com.buddy.voyagerx.core.VoyagerRuntime
 import com.buddy.voyagerx.util.dp
 import java.lang.ref.WeakReference
 import kotlin.math.abs
 
 /**
- * 悬浮层：把一个可拖动的小球与一个侧滑面板挂到宿主 Activity 的 DecorView 上。
+ * 贴边悬浮层：在屏幕左/右边缘贴边显示一条纤细圆角竖线，轻点展开 GemDock 侧栏，
+ * 上下拖动可调高度，拖到对侧松手自动吸附贴边。
  *
- * 不申请 SYSTEM_ALERT_WINDOW，直接挂在 Activity 内容树里，因此不需要任何特殊权限，
- * 也不会在 Gemini 之外的地方出现。
+ * 不申请 SYSTEM_ALERT_WINDOW，直接挂在宿主 Activity 的 DecorView 上，
+ * 只在当前宿主页面可见，不会出现在其他 App 中。
  */
 object OverlayController {
 
@@ -32,13 +30,13 @@ object OverlayController {
 
     private var hostRef: WeakReference<Activity>? = null
     private var rootRef: WeakReference<ViewGroup>? = null
-    private var bubbleRef: WeakReference<View>? = null
+    private var handleRef: WeakReference<View>? = null
     private var panelRef: WeakReference<View>? = null
     private var scrimRef: WeakReference<View>? = null
 
-    /** 跨 Activity 记住上次拖动后的悬浮球位置（-1 表示尚未设置） */
-    private var savedLeftMargin = -1
-    private var savedTopMargin = -1
+    /** 跨 Activity 记住贴边方向与纵向位置 */
+    private var dockedRight: Boolean = true
+    private var savedTopMargin: Int = -1
 
     fun attach(activity: Activity?, rt: VoyagerRuntime) {
         if (activity == null || activity.isFinishing || activity.isDestroyed) return
@@ -46,61 +44,84 @@ object OverlayController {
         decor.post {
             runCatching {
                 if (activity.isFinishing || activity.isDestroyed) return@post
-                if (hostRef?.get() === activity && bubbleRef?.get()?.parent != null) {
-                    bubbleRef?.get()?.bringToFront()
-                    return@post // 已挂载
+                val root = activity.window?.decorView as? ViewGroup ?: return@post
+
+                // 已挂载在同一个 Activity 且仍在视图树中：只需置顶即可
+                val existing = handleRef?.get()
+                if (hostRef?.get() === activity && existing != null && existing.parent === root) {
+                    existing.bringToFront()
+                    return@post
                 }
+
+                // 切换到新 Activity 时再清理旧挂载
                 detachNow()
 
-                val root = activity.window?.decorView as? ViewGroup ?: return@post
                 hostRef = WeakReference(activity)
                 rootRef = WeakReference(root)
 
-                val size = activity.dp(44)
+                val touchW = activity.dp(24)
+                val touchH = activity.dp(76)
                 val dm = activity.resources.displayMetrics
-                val edgeMargin = activity.dp(14)
                 val topInset = statusBarHeight(root, activity)
                 val bottomInset = navBarHeight(root, activity)
 
-                val defaultLeft = dm.widthPixels - size - edgeMargin
-                val defaultTop = dm.heightPixels - size - bottomInset - activity.dp(120)
-                val maxLeft = (dm.widthPixels - size).coerceAtLeast(0)
-                val minTop = topInset + activity.dp(8)
-                val maxTop = (dm.heightPixels - size - bottomInset - activity.dp(8)).coerceAtLeast(minTop)
+                val minTop = topInset + activity.dp(16)
+                val maxTop = (dm.heightPixels - touchH - bottomInset - activity.dp(16)).coerceAtLeast(minTop)
+                val defaultTop = ((dm.heightPixels - touchH) * 0.62f).toInt()
 
-                val lp = FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.START).apply {
-                    leftMargin = (if (savedLeftMargin >= 0) savedLeftMargin else defaultLeft).coerceIn(0, maxLeft)
+                val lp = FrameLayout.LayoutParams(touchW, touchH, Gravity.TOP or Gravity.START).apply {
+                    leftMargin = if (dockedRight) (dm.widthPixels - touchW).coerceAtLeast(0) else 0
                     topMargin = (if (savedTopMargin >= 0) savedTopMargin else defaultTop).coerceIn(minTop, maxTop)
                 }
 
-                val bubble = TextView(activity).apply {
-                    text = "V"
-                    setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                    gravity = Gravity.CENTER
-                    tag = TAG_UI
-                    contentDescription = "VoyagerX"
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(0xE6337BD6.toInt())
-                    }
-                    elevation = activity.dp(12).toFloat()
-                    translationZ = activity.dp(12).toFloat()
-                    setOnClickListener { togglePanel(activity, rt) }
-                    setOnTouchListener(Dragger(lp, activity, edgeMargin, minTop, maxTop))
+                // 视觉上的贴边细线（5dp × 56dp），放在 24dp × 76dp 透明触摸容器内，兼顾美观与易点
+                val bar = View(activity).apply {
+                    background = edgeBarDrawable(activity, dragging = false)
+                }
+                val barLp = FrameLayout.LayoutParams(
+                    activity.dp(5),
+                    activity.dp(56),
+                    Gravity.CENTER_VERTICAL or (if (dockedRight) Gravity.END else Gravity.START)
+                ).apply {
+                    marginStart = if (dockedRight) 0 else activity.dp(2)
+                    marginEnd = if (dockedRight) activity.dp(2) else 0
                 }
 
-                root.addView(bubble, lp)
-                bubble.bringToFront()
-                bubbleRef = WeakReference(bubble)
-                Log.i(TAG, "bubble attached to ${activity.javaClass.name}")
+                val container = FrameLayout(activity).apply {
+                    tag = TAG_UI
+                    contentDescription = "GemDock"
+                    elevation = activity.dp(24).toFloat()
+                    translationZ = activity.dp(24).toFloat()
+                    addView(bar, barLp)
+                    setOnClickListener { togglePanel(activity, rt) }
+                    setOnTouchListener(Dragger(lp, bar, barLp, activity, minTop, maxTop))
+                }
+
+                root.addView(container, lp)
+                container.bringToFront()
+                handleRef = WeakReference(container)
+
+                // 宿主 Compose 根节点有时在 onResume 后稍晚插入，延迟再置顶一次确保不被盖住
+                decor.postDelayed({
+                    val cur = handleRef?.get()
+                    if (hostRef?.get() === activity && cur != null && cur.parent === root) {
+                        cur.bringToFront()
+                    }
+                }, 350L)
+
+                Log.i(TAG, "edge handle attached to ${activity.javaClass.name}")
             }.onFailure { Log.e(TAG, "attach failed", it) }
         }
     }
 
+    /** 仅当目标 Activity 正是当前挂载宿主时才移除，防止旧 Activity 的 onDestroy 误删新 Activity 的悬浮条 */
     fun detach(activity: Activity?) {
         if (activity == null) return
-        runOnUi(activity) { detachNow() }
+        runOnUi(activity) {
+            if (hostRef?.get() === activity) {
+                detachNow()
+            }
+        }
     }
 
     /** 同步移除（必须在主线程调用） */
@@ -108,10 +129,10 @@ object OverlayController {
         runCatching {
             remove(panelRef)
             remove(scrimRef)
-            remove(bubbleRef)
+            remove(handleRef)
             panelRef = null
             scrimRef = null
-            bubbleRef = null
+            handleRef = null
             rootRef = null
             hostRef = null
         }.onFailure { Log.e(TAG, "detach failed", it) }
@@ -145,6 +166,8 @@ object OverlayController {
             val scrim = View(activity).apply {
                 tag = TAG_UI
                 setBackgroundColor(0x66000000)
+                elevation = activity.dp(25).toFloat()
+                translationZ = activity.dp(25).toFloat()
                 setOnClickListener { closePanel() }
             }
             root.addView(
@@ -156,15 +179,19 @@ object OverlayController {
             )
             scrimRef = WeakReference(scrim)
 
-            // 面板（避开状态栏与导航栏，避免关闭按钮被状态栏/挖孔遮挡）
+            // 面板：跟随贴边方向从左侧或右侧展开，避开状态栏与导航栏
             val topInset = statusBarHeight(root, activity)
             val bottomInset = navBarHeight(root, activity)
-            val panel = PanelView(activity, rt, topInset, bottomInset)
+            val panel = PanelView(activity, rt, topInset, bottomInset).apply {
+                elevation = activity.dp(26).toFloat()
+                translationZ = activity.dp(26).toFloat()
+            }
             val screenW = activity.resources.displayMetrics.widthPixels
             val width = minOf(activity.dp(360), (screenW * 0.85f).toInt())
+            val gravity = if (dockedRight) Gravity.END else Gravity.START
             root.addView(
                 panel,
-                FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)
+                FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT, gravity)
             )
             panelRef = WeakReference(panel)
         }.onFailure { Log.e(TAG, "show panel failed", it) }
@@ -174,6 +201,14 @@ object OverlayController {
         if (activity.window == null) return
         activity.runOnUiThread(block)
     }
+
+    private fun edgeBarDrawable(activity: Activity, dragging: Boolean): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = activity.dp(4).toFloat()
+            setColor(if (dragging) 0xF0337BD6.toInt() else 0xCC337BD6.toInt())
+            setStroke(activity.dp(1).coerceAtLeast(1), 0x80FFFFFF.toInt())
+        }
 
     @Suppress("DEPRECATION")
     internal fun statusBarHeight(root: View, activity: Activity): Int {
@@ -203,11 +238,12 @@ object OverlayController {
         return if (resId > 0) activity.resources.getDimensionPixelSize(resId) else 0
     }
 
-    /** 拖动小球：使用系统 touchSlop 区分点击与拖动，松手自动贴边并记住位置 */
+    /** 拖动贴边条：使用系统 touchSlop 区分轻点与拖动，拖动时略微加粗，松手自动贴边成细线 */
     private class Dragger(
         private val lp: FrameLayout.LayoutParams,
+        private val bar: View,
+        private val barLp: FrameLayout.LayoutParams,
         private val activity: Activity,
-        private val edgeMargin: Int,
         private val minTop: Int,
         private val maxTop: Int
     ) : View.OnTouchListener {
@@ -234,6 +270,10 @@ object OverlayController {
                     val deltaY = e.rawY - startRawY
                     if (!dragging && (abs(deltaX) > touchSlop || abs(deltaY) > touchSlop)) {
                         dragging = true
+                        barLp.width = activity.dp(8)
+                        barLp.height = activity.dp(64)
+                        bar.layoutParams = barLp
+                        bar.background = edgeBarDrawable(activity, dragging = true)
                     }
                     if (dragging) {
                         val dm = activity.resources.displayMetrics
@@ -245,21 +285,27 @@ object OverlayController {
                     true
                 }
 
-                MotionEvent.ACTION_UP -> {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (!dragging) {
-                        v.performClick()
+                        if (e.actionMasked == MotionEvent.ACTION_UP) {
+                            v.performClick()
+                        }
                     } else {
-                        // 松手后自动吸附到最近的左右边缘并记住位置
                         val screenW = activity.resources.displayMetrics.widthPixels
                         val centerX = lp.leftMargin + v.width / 2
-                        val targetLeft = if (centerX < screenW / 2) {
-                            edgeMargin
-                        } else {
-                            (screenW - v.width - edgeMargin).coerceAtLeast(0)
-                        }
-                        lp.leftMargin = targetLeft
+                        dockedRight = centerX >= screenW / 2
+                        lp.leftMargin = if (dockedRight) (screenW - v.width).coerceAtLeast(0) else 0
                         v.layoutParams = lp
-                        savedLeftMargin = lp.leftMargin
+
+                        // 恢复纤细贴边线形态并对齐边缘
+                        barLp.width = activity.dp(5)
+                        barLp.height = activity.dp(56)
+                        barLp.gravity = Gravity.CENTER_VERTICAL or (if (dockedRight) Gravity.END else Gravity.START)
+                        barLp.marginStart = if (dockedRight) 0 else activity.dp(2)
+                        barLp.marginEnd = if (dockedRight) activity.dp(2) else 0
+                        bar.layoutParams = barLp
+                        bar.background = edgeBarDrawable(activity, dragging = false)
+
                         savedTopMargin = lp.topMargin
                     }
                     true

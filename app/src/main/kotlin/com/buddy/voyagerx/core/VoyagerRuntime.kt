@@ -65,14 +65,24 @@ class VoyagerRuntime private constructor() {
     fun onActivityPause(activity: Activity) {
         try {
             if (!inited) return
-            if (config?.autoSnapshot == true) {
+            if (this.activity === activity && config?.autoSnapshot == true) {
                 capture(notify = false)
             }
         } catch (t: Throwable) {
             Log.e(TAG, "onActivityPause failed", t)
-        } finally {
-            OverlayController.detach(activity)
         }
+        // 注意：不要在 onPause 移除悬浮条，否则跳转 Activity 或弹出对话框时旧 Activity 的 onPause 会误删新页面悬浮条
+    }
+
+    fun onActivityWindowFocusChanged(activity: Activity, hasFocus: Boolean) {
+        if (!hasFocus) return
+        runCatching {
+            init(activity.applicationContext)
+            activityRef = WeakReference(activity)
+            if (config?.bubbleVisible == true) {
+                OverlayController.attach(activity, this)
+            }
+        }.onFailure { Log.e(TAG, "onActivityWindowFocusChanged failed", it) }
     }
 
     fun onActivityDestroy(activity: Activity) {

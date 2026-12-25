@@ -1,4 +1,4 @@
-name: Build VoyagerX APK
+name: Build GemDock APK
 
 on:
   workflow_dispatch:
@@ -53,7 +53,7 @@ jobs:
             keytool -genkeypair -v -keystore keystore/voyagerx.jks -alias voyagerx \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass "$PW" -keypass "$PW" \
-              -dname "CN=VoyagerX, OU=Personal, O=VoyagerX, L=Zhuhai, ST=Guangdong, C=CN"
+              -dname "CN=GemDock, OU=Personal, O=GemDock, L=Zhuhai, ST=Guangdong, C=CN"
             echo "generated=true" >> "$GITHUB_OUTPUT"
           else
             echo "generated=false" >> "$GITHUB_OUTPUT"
@@ -80,12 +80,14 @@ jobs:
             echo "== $a"
             unzip -l "$a" | grep -E "META-INF/xposed/(java_init.list|module.prop|scope.list)" \
               || (echo "缺少 Xposed 注册文件" && exit 1)
+            unzip -l "$a" | grep -E "assets/xposed_init" \
+              || (echo "缺少传统 Xposed 入口文件" && exit 1)
           done
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: voyagerx-apks
+          name: gemdock-apks
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
@@ -94,7 +96,7 @@ jobs:
       - name: Upload keystore (用于后续升级签名，请保存)
         uses: actions/upload-artifact@v4
         with:
-          name: voyagerx-keystore
+          name: gemdock-keystore
           path: |
             keystore/voyagerx.jks
             keystore.properties
@@ -106,9 +108,15 @@ jobs:
         run: |
           set -e
           TAG="latest"
-          TITLE="VoyagerX Latest (${GITHUB_SHA::7})"
-          NOTES="自动构建的分架构 APK（commit \`${GITHUB_SHA::7}\`）。支持 arm64-v8a / armeabi-v7a / x86_64 / x86 / universal。"
+          VER=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
+          TITLE="GemDock v${VER} (${GITHUB_SHA::7})"
+          NOTES="自动构建的分架构 APK（GemDock v${VER}，commit \`${GITHUB_SHA::7}\`）。支持 arm64-v8a / armeabi-v7a / x86_64 / x86 / universal。"
           if gh release view "$TAG" >/dev/null 2>&1; then
+            # 清理旧命名资产，避免残留旧版 app-*.apk
+            OLD_ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            for asset in $OLD_ASSETS; do
+              gh release delete-asset "$TAG" "$asset" --yes || true
+            done
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease
             gh release upload "$TAG" app/build/outputs/apk/release/*.apk --clobber
           else

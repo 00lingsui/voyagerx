@@ -18,28 +18,28 @@ class LauncherActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "VoyagerX"
+        title = "GemDock"
 
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(24), dp(20), dp(24))
 
-            addView(sectionTitle("VoyagerX"))
+            addView(sectionTitle("GemDock"))
             addView(
                 sectionBody(
-                    "Gemini Android 端本地增强模块。界面上的悬浮球由模块注入到 Gemini 内部，" +
-                        "点它打开侧栏：时间线 / 收藏夹 / 提示词 / 导出。"
+                    "Gemini Android 端本地侧栏增强模块。屏幕边缘的蓝色细条由模块注入到 Gemini 内部，" +
+                        "轻点展开侧栏：时间线 / 收藏夹 / 提示词 / 导出；上下拖动可调整位置，拖到对侧自动贴边。"
                 )
             )
 
             addView(sectionTitle("怎么用"))
             addView(
                 sectionBody(
-                    "1. 在 LSPosed 里启用本模块，作用域同时勾选「Google」(com.google.android.googlequicksearchbox) 和「Gemini」(com.google.android.apps.bard)。\n" +
+                    "1. 在 LSPosed 里启用 GemDock，作用域同时勾选「Google」(com.google.android.googlequicksearchbox) 和「Gemini」(com.google.android.apps.bard)。\n" +
                         "   （说明：Android 端 Gemini 图标只是启动壳，实际对话界面运行在 Google App 进程内，必须勾选 Google 才会生效！）\n" +
-                        "2. 强制停止 Google 和 Gemini，再重新打开 Gemini，右下角会出现蓝色 V 悬浮球。\n" +
-                        "3. 点悬浮球 → 侧栏里点「抓取当前对话」即可保存快照。\n" +
-                        "4. 导出走系统下载目录：Download/VoyagerX（长图在 Pictures/VoyagerX）。"
+                        "2. 强制停止 Google 和 Gemini，再重新打开 Gemini，屏幕边缘会出现蓝色贴边细条。\n" +
+                        "3. 轻点边缘细条 → 侧栏里点「抓取当前对话」即可保存快照。\n" +
+                        "4. 导出走系统下载目录：Download/GemDock（长图在 Pictures/GemDock）。"
                 )
             )
 

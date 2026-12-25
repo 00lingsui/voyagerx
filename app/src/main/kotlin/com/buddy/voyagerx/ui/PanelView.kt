@@ -66,7 +66,7 @@ class PanelView(
 
             addView(
                 TextView(context).apply {
-                    text = "VoyagerX"
+                    text = "GemDock"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                     setTextColor(0xFF1F2328.toInt())
                     setTypeface(null, Typeface.BOLD)

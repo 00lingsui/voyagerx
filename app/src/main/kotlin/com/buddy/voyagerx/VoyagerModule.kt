@@ -80,6 +80,21 @@ class VoyagerModule : XposedModule() {
                     chain.proceed()
                 }
 
+            val onFocus = Activity::class.java.getDeclaredMethod("onWindowFocusChanged", Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+            hook(onFocus)
+                .setPriority(PRIORITY_DEFAULT)
+                .setExceptionMode(ExceptionMode.PROTECTIVE)
+                .intercept { chain ->
+                    val result = chain.proceed()
+                    val act = chain.thisObject as? Activity
+                    val hasFocus = chain.args.firstOrNull() as? Boolean ?: false
+                    if (act != null && hasFocus) {
+                        VoyagerRuntime.get().onActivityWindowFocusChanged(act, true)
+                    }
+                    result
+                }
+
             log(Log.INFO, TAG, "activity hooks installed (API102) for $pkg")
         }.onFailure { t ->
             hooksInstalled.set(false)

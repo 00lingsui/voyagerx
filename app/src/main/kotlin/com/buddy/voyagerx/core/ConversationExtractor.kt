@@ -147,7 +147,7 @@ object ConversationExtractor {
     ) {
         if (node == null || depth > 24 || out.size >= MAX_MESSAGES) return
         val desc = node.contentDescription?.toString()?.trim().orEmpty()
-        if (desc == "VoyagerX") return
+        if (desc == "GemDock" || desc == "VoyagerX") return
         val raw = node.text?.toString()?.trim().orEmpty().ifEmpty { desc }
         if (raw.isNotEmpty() && node.childCount == 0 && raw.length >= cfg.minTextLength) {
             val r = Rect()

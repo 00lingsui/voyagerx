@@ -33,8 +33,8 @@ import java.util.Locale
 object Exporter {
 
     private const val TAG = VoyagerModule.TAG
-    private const val DIR_DOWNLOAD = "VoyagerX"
-    private const val DIR_PICTURE = "VoyagerX"
+    private const val DIR_DOWNLOAD = "GemDock"
+    private const val DIR_PICTURE = "GemDock"
 
     const val IMG_WIDTH = 900
 
@@ -48,7 +48,7 @@ object Exporter {
 
     fun toMarkdown(c: Conv): String = buildString {
         append("# ").append(c.title.ifEmpty { "未命名对话" }).append("\n\n")
-        append("> VoyagerX 导出 · ").append(fmt(c.updatedAt)).append(" · ").append(c.size).append(" 条消息\n\n")
+        append("> GemDock 导出 · ").append(fmt(c.updatedAt)).append(" · ").append(c.size).append(" 条消息\n\n")
         for (m in c.messages) {
             append("## ").append(if (m.isUser) "我" else "Gemini").append("\n\n")
             append(m.text).append("\n\n")

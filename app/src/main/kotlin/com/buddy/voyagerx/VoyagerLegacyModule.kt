@@ -44,6 +44,18 @@ class VoyagerLegacyModule : IXposedHookLoadPackage {
                 }
             })
 
+            val onFocus = Activity::class.java.getDeclaredMethod("onWindowFocusChanged", Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+            XposedBridge.hookMethod(onFocus, object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val act = param.thisObject as? Activity ?: return
+                    val hasFocus = param.args?.firstOrNull() as? Boolean ?: false
+                    if (hasFocus) {
+                        VoyagerRuntime.get().onActivityWindowFocusChanged(act, true)
+                    }
+                }
+            })
+
             Log.i(VoyagerModule.TAG, "activity hooks installed (Legacy API82) for $pkg proc=${lpparam.processName}")
         }.onFailure { t ->
             hooksInstalled.set(false)
