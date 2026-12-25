@@ -6,7 +6,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -14,6 +16,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -34,7 +37,9 @@ import java.util.UUID
  */
 class PanelView(
     context: Context,
-    private val rt: VoyagerRuntime
+    private val rt: VoyagerRuntime,
+    topInset: Int = 0,
+    bottomInset: Int = 0
 ) : LinearLayout(context) {
 
     private val body: LinearLayout
@@ -42,6 +47,7 @@ class PanelView(
     private var tabIndex = 0
     private var openConvId: String? = null
     private var folderFilter = "全部"
+    private var searchQuery = ""
 
     init {
         orientation = VERTICAL
@@ -52,11 +58,11 @@ class PanelView(
             ViewGroup.LayoutParams.MATCH_PARENT
         )
 
-        // 标题栏
+        // 标题栏（顶部避让状态栏/挖孔）
         val header = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.dp(16), context.dp(14), context.dp(8), context.dp(8))
+            setPadding(context.dp(16), topInset + context.dp(12), context.dp(8), context.dp(8))
 
             addView(
                 TextView(context).apply {
@@ -93,10 +99,10 @@ class PanelView(
             LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         )
 
-        // 内容
+        // 内容（底部避让导航栏）
         body = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(24))
+            setPadding(context.dp(12), context.dp(8), context.dp(12), bottomInset + context.dp(24))
         }
         val scroll = ScrollView(context).apply {
             isFillViewport = true
@@ -158,16 +164,72 @@ class PanelView(
         }
     }
 
-    /** 时间线：按天分组 */
+    /** 时间线：支持搜索过滤 + 按天分组 */
     private fun renderTimeline() {
         val store = rt.store ?: return
         if (store.conversations.isEmpty()) {
             hint("还没有快照。打开 Gemini 聊两句，回到这里点「抓取当前对话」；也可以在设置里开启「离开页面自动保存」。")
             return
         }
-        val groups = store.conversations.groupBy { Exporter.dayLabel(it.updatedAt) }
+
+        val listBox = LinearLayout(context).apply { orientation = VERTICAL }
+
+        val searchInput = EditText(context).apply {
+            hint = "搜索标题或消息内容…"
+            setText(searchQuery)
+            setSelection(searchQuery.length)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(0xFF1F2328.toInt())
+            setHintTextColor(0xFF9CA3AF.toInt())
+            isSingleLine = true
+            background = round(0xFFFFFFFF.toInt(), 12, 0xFFE5E7EB.toInt())
+            setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(8))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) {
+                    searchQuery = s?.toString().orEmpty()
+                    renderTimelineList(listBox, store.conversations, searchQuery)
+                }
+            })
+        }
+        body.addView(
+            searchInput,
+            LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = context.dp(4)
+            }
+        )
+        body.addView(
+            listBox,
+            LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+        renderTimelineList(listBox, store.conversations, searchQuery)
+    }
+
+    private fun renderTimelineList(target: LinearLayout, allConvs: List<Conv>, query: String) {
+        target.removeAllViews()
+        val q = query.trim().lowercase()
+        val filtered = if (q.isEmpty()) {
+            allConvs
+        } else {
+            allConvs.filter { c ->
+                q in c.title.lowercase() || c.messages.any { q in it.text.lowercase() }
+            }
+        }
+        if (filtered.isEmpty()) {
+            target.addView(
+                TextView(context).apply {
+                    text = "没有匹配的对话。"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setTextColor(0xFF6B7280.toInt())
+                    setPadding(0, context.dp(20), 0, 0)
+                }
+            )
+            return
+        }
+        val groups = filtered.groupBy { Exporter.dayLabel(it.updatedAt) }
         for ((dayLabel, convs) in groups) {
-            body.addView(
+            target.addView(
                 TextView(context).apply {
                     text = dayLabel
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -175,11 +237,11 @@ class PanelView(
                     setPadding(0, context.dp(14), 0, context.dp(6))
                 }
             )
-            convs.forEach { addConvCard(it) }
+            convs.forEach { addConvCard(it, target) }
         }
     }
 
-    private fun addConvCard(c: Conv) {
+    private fun addConvCard(c: Conv, parent: LinearLayout = body) {
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
             background = round(0xFFFFFFFF.toInt(), 14, 0xFFE5E7EB.toInt())
@@ -249,7 +311,7 @@ class PanelView(
         ).apply {
             topMargin = context.dp(8)
         }
-        body.addView(card, lp)
+        parent.addView(card, lp)
     }
 
     /** 详情：消息全文 + 操作 */
@@ -315,10 +377,14 @@ class PanelView(
                 0xFFE5E7EB.toInt()
             )
             setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
+            setOnClickListener {
+                copyToClipboard(m.text)
+                toast("已复制该条消息")
+            }
 
             addView(
                 TextView(context).apply {
-                    text = if (m.isUser) "我" else "Gemini"
+                    text = if (m.isUser) "我 · 点击复制" else "Gemini · 点击复制"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     setTextColor(if (m.isUser) 0xFF337BD6.toInt() else 0xFF9CA3AF.toInt())
                 }
@@ -342,7 +408,7 @@ class PanelView(
         body.addView(box, lp)
     }
 
-    /** 收藏夹：文件夹筛选 */
+    /** 收藏夹：支持横向滚动的文件夹筛选 */
     private fun renderFolders() {
         val store = rt.store ?: return
         val chips = LinearLayout(context).apply {
@@ -380,7 +446,20 @@ class PanelView(
             }
             chips.addView(chip, lp)
         }
-        body.addView(chips)
+        val chipScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(
+                chips,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+        body.addView(
+            chipScroll,
+            LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
 
         body.addView(
             TextView(context).apply {
@@ -416,6 +495,9 @@ class PanelView(
     /** 提示词库 */
     private fun renderPrompts() {
         val store = rt.store ?: return
+        if (store.prompts.isEmpty()) {
+            hint("还没有保存的提示词。点下方「新增提示词」或直接「从输入框保存」。")
+        }
         for (p in store.prompts) {
             val row = LinearLayout(context).apply {
                 orientation = VERTICAL
@@ -512,19 +594,33 @@ class PanelView(
             orientation = HORIZONTAL
             setPadding(0, context.dp(8), 0, 0)
             addView(btn("导出全部 MD") {
-                val md = store.conversations.joinToString("\n\n---\n\n") { Exporter.toMarkdown(it) }
-                val uri = Exporter.saveText(
-                    context,
-                    "voyagerx-all-${System.currentTimeMillis()}.md",
-                    "text/markdown",
-                    md
-                )
-                toast(if (uri == null) "导出失败" else "已导出：${uri.lastPathSegment}")
+                val snapshot = store.conversations.toList()
+                val appCtx = context.applicationContext
+                toast("正在导出…")
+                rt.runIo {
+                    val md = snapshot.joinToString("\n\n---\n\n") { Exporter.toMarkdown(it) }
+                    val uri = Exporter.saveText(
+                        appCtx,
+                        "voyagerx-all-${System.currentTimeMillis()}.md",
+                        "text/markdown",
+                        md
+                    )
+                    rt.runMain {
+                        toast(if (uri == null) "导出失败" else "已导出：${uri.lastPathSegment}")
+                    }
+                }
             }, weight())
             addView(btn("导出提示词") {
-                val md = store.prompts.joinToString("\n\n") { "## ${it.title}\n\n${it.content}" }
-                val uri = Exporter.saveText(context, "voyagerx-prompts.md", "text/markdown", md)
-                toast(if (uri == null) "导出失败" else "已导出：${uri.lastPathSegment}")
+                val snapshot = store.prompts.toList()
+                val appCtx = context.applicationContext
+                toast("正在导出…")
+                rt.runIo {
+                    val md = snapshot.joinToString("\n\n") { "## ${it.title}\n\n${it.content}" }
+                    val uri = Exporter.saveText(appCtx, "voyagerx-prompts.md", "text/markdown", md)
+                    rt.runMain {
+                        toast(if (uri == null) "导出失败" else "已导出：${uri.lastPathSegment}")
+                    }
+                }
             }, weight())
         }
         body.addView(row2)
@@ -555,11 +651,16 @@ class PanelView(
             cfg.probe = v
             rt.persistConfig()
             if (v) {
-                val a = rt.activity
+                val appCtx = rt.activity?.applicationContext
                 val dataDir = rt.dir
-                if (a != null && dataDir != null) {
-                    val out = Probe.dump(a.applicationContext, dataDir)
-                    toast(if (out == null) "探针输出失败" else "已输出：${out.absolutePath}")
+                if (appCtx != null && dataDir != null) {
+                    toast("正在扫描类名…")
+                    rt.runIo {
+                        val out = Probe.dump(appCtx, dataDir)
+                        rt.runMain {
+                            toast(if (out == null) "探针输出失败" else "已输出：${out.absolutePath}")
+                        }
+                    }
                 }
             }
         }
@@ -587,7 +688,7 @@ class PanelView(
             toast("没有可用界面")
             return
         }
-        val et = ViewUtil.findEditText(a.window?.decorView)
+        val et = ViewUtil.findEditText(a.window?.decorView, rt.config?.inputClass.orEmpty())
         if (et != null) {
             et.setText(p.content)
             et.setSelection(p.content.length)
@@ -596,8 +697,7 @@ class PanelView(
             imm?.showSoftInput(et, 0)
             toast("已插入输入框")
         } else {
-            val cm = a.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            cm?.setPrimaryClip(ClipData.newPlainText("VoyagerX", p.content))
+            copyToClipboard(p.content)
             toast("没找到输入框，已复制到剪贴板")
         }
     }
@@ -608,7 +708,7 @@ class PanelView(
             toast("没有可用界面")
             return
         }
-        val et = ViewUtil.findEditText(a.window?.decorView)
+        val et = ViewUtil.findEditText(a.window?.decorView, rt.config?.inputClass.orEmpty())
         val content = et?.text?.toString()?.trim().orEmpty()
         if (content.isEmpty()) {
             toast("输入框是空的")
@@ -677,8 +777,7 @@ class PanelView(
                     }
 
                     2 -> {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("VoyagerX", p.content))
+                        copyToClipboard(p.content)
                         toast("已复制")
                     }
 
@@ -743,23 +842,47 @@ class PanelView(
     }
 
     private fun exportMd(c: Conv) {
-        val uri = Exporter.saveMarkdown(context, c)
-        toast(if (uri == null) "导出失败" else "已导出：${uri.lastPathSegment}")
+        val appCtx = context.applicationContext
+        toast("正在导出…")
+        rt.runIo {
+            val uri = Exporter.saveMarkdown(appCtx, c)
+            rt.runMain {
+                toast(if (uri == null) "导出失败" else "已导出：${uri.lastPathSegment}")
+            }
+        }
     }
 
     private fun exportJson(c: Conv) = exportJsonList(listOf(c))
 
     private fun exportJsonList(convs: List<Conv>) {
-        val uri = Exporter.saveJson(context, rt.store, convs)
-        toast(if (uri == null) "导出失败" else "已导出：${uri.lastPathSegment}")
+        val appCtx = context.applicationContext
+        val store = rt.store
+        toast("正在导出…")
+        rt.runIo {
+            val uri = Exporter.saveJson(appCtx, store, convs)
+            rt.runMain {
+                toast(if (uri == null) "导出失败" else "已导出：${uri.lastPathSegment}")
+            }
+        }
     }
 
     private fun exportPng(c: Conv) {
-        val uri = Exporter.savePng(context, c)
-        toast(if (uri == null) "导出失败" else "已导出长图：${uri.lastPathSegment}")
+        val appCtx = context.applicationContext
+        toast("正在生成长图…")
+        rt.runIo {
+            val uri = Exporter.savePng(appCtx, c)
+            rt.runMain {
+                toast(if (uri == null) "导出失败" else "已导出长图：${uri.lastPathSegment}")
+            }
+        }
     }
 
     // ------------------------------------------------------------------ 小工具
+
+    private fun copyToClipboard(text: String) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("VoyagerX", text))
+    }
 
     private fun hint(s: String) {
         body.addView(

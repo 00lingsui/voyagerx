@@ -3,17 +3,21 @@ package com.buddy.voyagerx.ui
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.TextView
 import com.buddy.voyagerx.core.VoyagerRuntime
 import com.buddy.voyagerx.util.dp
 import java.lang.ref.WeakReference
+import kotlin.math.abs
 
 /**
  * 悬浮层：把一个可拖动的小球与一个侧滑面板挂到宿主 Activity 的 DecorView 上。
@@ -32,6 +36,10 @@ object OverlayController {
     private var panelRef: WeakReference<View>? = null
     private var scrimRef: WeakReference<View>? = null
 
+    /** 跨 Activity 记住上次拖动后的悬浮球位置（-1 表示尚未设置） */
+    private var savedLeftMargin = -1
+    private var savedTopMargin = -1
+
     fun attach(activity: Activity?, rt: VoyagerRuntime) {
         if (activity == null) return
         runOnUi(activity) {
@@ -47,9 +55,19 @@ object OverlayController {
 
                 val size = activity.dp(44)
                 val dm = activity.resources.displayMetrics
+                val edgeMargin = activity.dp(14)
+                val topInset = statusBarHeight(root, activity)
+                val bottomInset = navBarHeight(root, activity)
+
+                val defaultLeft = dm.widthPixels - size - edgeMargin
+                val defaultTop = dm.heightPixels - size - bottomInset - activity.dp(120)
+                val maxLeft = (dm.widthPixels - size).coerceAtLeast(0)
+                val minTop = topInset + activity.dp(8)
+                val maxTop = (dm.heightPixels - size - bottomInset - activity.dp(8)).coerceAtLeast(minTop)
+
                 val lp = FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.START).apply {
-                    leftMargin = dm.widthPixels - size - activity.dp(14)
-                    topMargin = dm.heightPixels - size - activity.dp(130)
+                    leftMargin = (if (savedLeftMargin >= 0) savedLeftMargin else defaultLeft).coerceIn(0, maxLeft)
+                    topMargin = (if (savedTopMargin >= 0) savedTopMargin else defaultTop).coerceIn(minTop, maxTop)
                 }
 
                 val bubble = TextView(activity).apply {
@@ -58,13 +76,14 @@ object OverlayController {
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                     gravity = Gravity.CENTER
                     tag = TAG_UI
+                    contentDescription = "VoyagerX"
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
                         setColor(0xE6337BD6.toInt())
                     }
                     elevation = activity.dp(6).toFloat()
                     setOnClickListener { togglePanel(activity, rt) }
-                    setOnTouchListener(Dragger(lp, activity))
+                    setOnTouchListener(Dragger(lp, activity, edgeMargin, minTop, maxTop))
                 }
 
                 root.addView(bubble, lp)
@@ -131,10 +150,12 @@ object OverlayController {
             )
             scrimRef = WeakReference(scrim)
 
-            // 面板
-            val panel = PanelView(activity, rt)
+            // 面板（避开状态栏与导航栏，避免关闭按钮被状态栏/挖孔遮挡）
+            val topInset = statusBarHeight(root, activity)
+            val bottomInset = navBarHeight(root, activity)
+            val panel = PanelView(activity, rt, topInset, bottomInset)
             val screenW = activity.resources.displayMetrics.widthPixels
-            val width = minOf(activity.dp(360), (screenW * 0.82f).toInt())
+            val width = minOf(activity.dp(360), (screenW * 0.85f).toInt())
             root.addView(
                 panel,
                 FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)
@@ -148,35 +169,93 @@ object OverlayController {
         activity.runOnUiThread(block)
     }
 
-    /** 拖动小球 */
+    @Suppress("DEPRECATION")
+    internal fun statusBarHeight(root: View, activity: Activity): Int {
+        val insets = root.rootWindowInsets
+        if (insets != null) {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
+            } else {
+                insets.systemWindowInsetTop
+            }
+        }
+        val resId = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (resId > 0) activity.resources.getDimensionPixelSize(resId) else activity.dp(24)
+    }
+
+    @Suppress("DEPRECATION")
+    internal fun navBarHeight(root: View, activity: Activity): Int {
+        val insets = root.rootWindowInsets
+        if (insets != null) {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+            } else {
+                insets.systemWindowInsetBottom
+            }
+        }
+        val resId = activity.resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        return if (resId > 0) activity.resources.getDimensionPixelSize(resId) else 0
+    }
+
+    /** 拖动小球：使用系统 touchSlop 区分点击与拖动，松手自动贴边并记住位置 */
     private class Dragger(
         private val lp: FrameLayout.LayoutParams,
-        private val activity: Activity
+        private val activity: Activity,
+        private val edgeMargin: Int,
+        private val minTop: Int,
+        private val maxTop: Int
     ) : View.OnTouchListener {
-        private var dx = 0f
-        private var dy = 0f
-        private var moved = false
+        private val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop
+        private var startRawX = 0f
+        private var startRawY = 0f
+        private var startLeft = 0
+        private var startTop = 0
+        private var dragging = false
 
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             return when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    dx = e.rawX - lp.leftMargin
-                    dy = e.rawY - lp.topMargin
-                    moved = false
+                    startRawX = e.rawX
+                    startRawY = e.rawY
+                    startLeft = lp.leftMargin
+                    startTop = lp.topMargin
+                    dragging = false
                     true
                 }
 
                 MotionEvent.ACTION_MOVE -> {
-                    moved = true
-                    val dm = activity.resources.displayMetrics
-                    lp.leftMargin = (e.rawX - dx).toInt().coerceIn(0, (dm.widthPixels - v.width).coerceAtLeast(0))
-                    lp.topMargin = (e.rawY - dy).toInt().coerceIn(0, (dm.heightPixels - v.height).coerceAtLeast(0))
-                    v.layoutParams = lp
+                    val deltaX = e.rawX - startRawX
+                    val deltaY = e.rawY - startRawY
+                    if (!dragging && (abs(deltaX) > touchSlop || abs(deltaY) > touchSlop)) {
+                        dragging = true
+                    }
+                    if (dragging) {
+                        val dm = activity.resources.displayMetrics
+                        val maxLeft = (dm.widthPixels - v.width).coerceAtLeast(0)
+                        lp.leftMargin = (startLeft + deltaX).toInt().coerceIn(0, maxLeft)
+                        lp.topMargin = (startTop + deltaY).toInt().coerceIn(minTop, maxTop)
+                        v.layoutParams = lp
+                    }
                     true
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) v.performClick()
+                    if (!dragging) {
+                        v.performClick()
+                    } else {
+                        // 松手后自动吸附到最近的左右边缘并记住位置
+                        val screenW = activity.resources.displayMetrics.widthPixels
+                        val centerX = lp.leftMargin + v.width / 2
+                        val targetLeft = if (centerX < screenW / 2) {
+                            edgeMargin
+                        } else {
+                            (screenW - v.width - edgeMargin).coerceAtLeast(0)
+                        }
+                        lp.leftMargin = targetLeft
+                        v.layoutParams = lp
+                        savedLeftMargin = lp.leftMargin
+                        savedTopMargin = lp.topMargin
+                    }
                     true
                 }
 

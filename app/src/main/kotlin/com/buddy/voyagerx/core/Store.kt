@@ -228,14 +228,21 @@ class Store {
             if (parent != null && !parent.exists()) {
                 parent.mkdirs()
             }
+            val bytes = content.toByteArray(StandardCharsets.UTF_8)
             val tmp = File(parent, "${file.name}.tmp")
             FileOutputStream(tmp, false).use { os ->
-                os.write(content.toByteArray(StandardCharsets.UTF_8))
+                os.write(bytes)
                 os.flush()
                 os.fd.sync()
             }
             if (!tmp.renameTo(file)) {
-                throw IOException("rename failed: ${tmp.absolutePath}")
+                // 部分 FUSE / SDCardFS 挂载不允许直接覆盖已存在文件，退回直接写入
+                FileOutputStream(file, false).use { os ->
+                    os.write(bytes)
+                    os.flush()
+                    os.fd.sync()
+                }
+                tmp.delete()
             }
         }
     }

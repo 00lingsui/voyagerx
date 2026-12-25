@@ -2,6 +2,8 @@ package com.buddy.voyagerx.core
 
 import android.app.Activity
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.widget.Toast
 import com.buddy.voyagerx.VoyagerModule
@@ -10,14 +12,22 @@ import com.buddy.voyagerx.data.Msg
 import com.buddy.voyagerx.ui.OverlayController
 import java.io.File
 import java.lang.ref.WeakReference
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * 运行时单例：持有当前 Activity、数据仓库、配置与悬浮层。
- * 所有对外的副作用（Toast / 改 View）都在主线程执行。
+ * 磁盘 I/O 与导出在后台单线程串行执行，避免阻塞宿主主线程（ANR / 卡顿）；
+ * UI 副作用（Toast / 改 View）统一回到主线程。
  */
 class VoyagerRuntime private constructor() {
 
     private val lock = Any()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "VoyagerX-IO").apply { isDaemon = true }
+    }
+
     private var activityRef: WeakReference<Activity>? = null
     private var storeFile: File? = null
     private var configFile: File? = null
@@ -72,7 +82,7 @@ class VoyagerRuntime private constructor() {
         }
     }
 
-    // ------------------------------------------------------------ init
+    // ------------------------------------------------------------ init & async IO
 
     private fun init(ctx: Context) {
         synchronized(lock) {
@@ -93,28 +103,58 @@ class VoyagerRuntime private constructor() {
                 "init done, data dir=${dataDir.absolutePath} convs=${loadedStore.conversations.size} prompts=${loadedStore.prompts.size}"
             )
             if (loadedConfig.probe) {
-                val out = Probe.dump(ctx, dataDir)
-                Log.i(TAG, "probe output: ${out?.absolutePath ?: "failed"}")
+                val appCtx = ctx.applicationContext
+                runIo {
+                    val out = Probe.dump(appCtx, dataDir)
+                    Log.i(TAG, "probe output: ${out?.absolutePath ?: "failed"}")
+                }
             }
         }
     }
 
-    @Synchronized
+    /** 在后台串行线程执行磁盘/导出任务 */
+    fun runIo(task: () -> Unit) {
+        runCatching { ioExecutor.execute(task) }
+            .onFailure { Log.e(TAG, "io task rejected", it) }
+    }
+
+    /** 在主线程执行 UI 回调 */
+    fun runMain(task: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task()
+        } else {
+            mainHandler.post(task)
+        }
+    }
+
     fun persistStore() {
         val s = store ?: return
         val f = storeFile ?: return
-        config?.let {
-            s.autoSnapshot = it.autoSnapshot
-            s.bubbleVisible = it.bubbleVisible
+        val json = synchronized(lock) {
+            config?.let {
+                s.autoSnapshot = it.autoSnapshot
+                s.bubbleVisible = it.bubbleVisible
+            }
+            s.toJson().toString()
         }
-        s.save(f)
+        runIo {
+            runCatching { Store.write(f, json) }
+                .onFailure { Log.e(TAG, "async save store failed", it) }
+        }
     }
 
-    @Synchronized
     fun persistConfig() {
         val c = config ?: return
         val f = configFile ?: return
-        c.save(f)
+        val json = synchronized(lock) { c.toJson().toString(2) }
+        runIo {
+            runCatching { Store.write(f, json) }
+                .onFailure { Log.e(TAG, "async save config failed", it) }
+        }
+    }
+
+    private fun shutdown() {
+        runCatching { ioExecutor.shutdown() }
     }
 
     // ------------------------------------------------------------ capture
@@ -151,10 +191,9 @@ class VoyagerRuntime private constructor() {
             messages = msgs
         )
         val saved = synchronized(lock) {
-            val result = currentStore.put(conv)
-            persistStore()
-            result
+            currentStore.put(conv)
         }
+        persistStore()
         Log.i(TAG, "captured conv ${saved.id} (${saved.size} msgs): ${saved.title}")
         return saved
     }
@@ -172,7 +211,9 @@ class VoyagerRuntime private constructor() {
 
         /** 热重载 / 模块卸载时清空，避免跨代持有旧引用的 View */
         fun reset() {
+            val prev = instance
             instance = null
+            prev?.shutdown()
         }
 
         fun resolveDir(ctx: Context): File {

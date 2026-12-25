@@ -146,13 +146,15 @@ object ConversationExtractor {
         cfg: Config
     ) {
         if (node == null || depth > 24 || out.size >= MAX_MESSAGES) return
-        val text = node.text?.toString()?.trim().orEmpty()
-        if (text.isNotEmpty() && node.childCount == 0 && text.length >= cfg.minTextLength) {
+        val desc = node.contentDescription?.toString()?.trim().orEmpty()
+        if (desc == "VoyagerX") return
+        val raw = node.text?.toString()?.trim().orEmpty().ifEmpty { desc }
+        if (raw.isNotEmpty() && node.childCount == 0 && raw.length >= cfg.minTextLength) {
             val r = Rect()
             node.getBoundsInScreen(r)
             val narrow = r.width() < screenW * 0.82f
             val right = screenW <= 0 || r.centerX() > screenW * 0.5f
-            out.add(Msg(if (narrow && right) "user" else "model", text))
+            out.add(Msg(if (narrow && right) "user" else "model", raw))
         }
         for (i in 0 until node.childCount) {
             if (out.size >= MAX_MESSAGES) break
@@ -164,26 +166,23 @@ object ConversationExtractor {
 
     private fun dedupe(input: List<Msg>): MutableList<Msg> {
         val out = mutableListOf<Msg>()
-        var prev: String? = null
+        val seen = HashSet<String>()
         for (m in input) {
             val t = m.text.trim()
-            if (t.isEmpty()) continue
-            // 父节点文本包含子节点文本时会被重复收集，这里去掉被包含的短项
-            if (prev != null && (t in prev || t == prev)) continue
-            prev = t
+            if (t.isEmpty() || !seen.add(t)) continue
+            val prev = out.lastOrNull()?.text?.trim()
+            if (prev != null) {
+                if (t in prev) continue
+                if (prev in t) {
+                    out[out.lastIndex] = m
+                    continue
+                }
+            }
             out.add(m)
         }
         return out
     }
 
     /** 排除本模块自己注入的悬浮层，避免把面板文案当成对话（需沿父链向上找） */
-    internal fun isOwnUi(view: View?): Boolean {
-        var cur = view
-        var guard = 0
-        while (cur != null && guard++ < 60) {
-            if (cur.tag == "voyagerx") return true
-            cur = cur.parent as? View
-        }
-        return false
-    }
+    internal fun isOwnUi(view: View?): Boolean = ViewUtil.isOwnUi(view)
 }

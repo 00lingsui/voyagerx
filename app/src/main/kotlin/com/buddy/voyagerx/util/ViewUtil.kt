@@ -35,10 +35,27 @@ object ViewUtil {
         return out
     }
 
-    /** 找第一个可见的 EditText（Gemini 的输入框；Compose 界面可能找不到） */
-    fun findEditText(root: View?): EditText? =
-        flatten(root, 4000)
-            .firstOrNull { it is EditText && it.visibility == View.VISIBLE && it.isEnabled } as? EditText
+    /** 找第一个可见的输入框（支持按 inputClass 关键字优先匹配，自动跳过自身悬浮层） */
+    fun findEditText(root: View?, inputClass: String = ""): EditText? {
+        val candidates = flatten(root, 4000).filterIsInstance<EditText>().filter { v ->
+            v.visibility == View.VISIBLE && v.isEnabled && !isOwnUi(v)
+        }
+        if (inputClass.isNotEmpty()) {
+            candidates.firstOrNull { inputClass in className(it) }?.let { return it }
+        }
+        return candidates.firstOrNull()
+    }
+
+    /** 判断节点是否属于本模块自己注入的悬浮层 */
+    fun isOwnUi(view: View?): Boolean {
+        var cur = view
+        var guard = 0
+        while (cur != null && guard++ < 60) {
+            if (cur.tag == "voyagerx") return true
+            cur = cur.parent as? View
+        }
+        return false
+    }
 
     /**
      * 递归收集一个子树内的文本。
