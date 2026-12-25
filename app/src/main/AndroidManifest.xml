@@ -3,7 +3,8 @@
 
     <!--
       注意：本模块不声明 INTERNET 权限，所有数据只落在本机。
-      android:label / android:description 会被 LSPosed 管理器读取展示。
+      同时声明传统 Xposed meta-data（兼容 LSPosed 1.8~1.10 API 82/93）与
+      META-INF/xposed/*（兼容现代 libxposed API 102）。
     -->
     <application
         android:allowBackup="true"
@@ -11,6 +12,19 @@
         android:description="@string/app_desc"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="@string/app_desc" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="82" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
 
         <activity
             android:name=".ui.LauncherActivity"

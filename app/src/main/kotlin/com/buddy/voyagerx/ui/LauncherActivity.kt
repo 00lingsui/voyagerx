@@ -35,8 +35,9 @@ class LauncherActivity : Activity() {
             addView(sectionTitle("怎么用"))
             addView(
                 sectionBody(
-                    "1. 在 LSPosed（或 Zygisk+LSPosed）里启用本模块，作用域勾选「Gemini」。\n" +
-                        "2. 强制停止并重开 Gemini，右下角会出现一个蓝色 V 悬浮球。\n" +
+                    "1. 在 LSPosed 里启用本模块，作用域同时勾选「Google」(com.google.android.googlequicksearchbox) 和「Gemini」(com.google.android.apps.bard)。\n" +
+                        "   （说明：Android 端 Gemini 图标只是启动壳，实际对话界面运行在 Google App 进程内，必须勾选 Google 才会生效！）\n" +
+                        "2. 强制停止 Google 和 Gemini，再重新打开 Gemini，右下角会出现蓝色 V 悬浮球。\n" +
                         "3. 点悬浮球 → 侧栏里点「抓取当前对话」即可保存快照。\n" +
                         "4. 导出走系统下载目录：Download/VoyagerX（长图在 Pictures/VoyagerX）。"
                 )
@@ -46,7 +47,7 @@ class LauncherActivity : Activity() {
             addView(
                 sectionBody(
                     "全部数据只存在本机，不联网、不申请网络权限。\n" +
-                        "数据目录：Android/data/com.google.android.apps.bard/files/VoyagerX\n" +
+                        "数据目录：Android/data/com.google.android.googlequicksearchbox/files/VoyagerX\n" +
                         "里面 voyager_store.json 是对话/提示词/文件夹，voyager_config.json 是配置，" +
                         "probe_classes.txt 是探针输出。"
                 )

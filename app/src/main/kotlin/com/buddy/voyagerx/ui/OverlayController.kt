@@ -41,15 +41,18 @@ object OverlayController {
     private var savedTopMargin = -1
 
     fun attach(activity: Activity?, rt: VoyagerRuntime) {
-        if (activity == null) return
-        runOnUi(activity) {
+        if (activity == null || activity.isFinishing || activity.isDestroyed) return
+        val decor = activity.window?.decorView as? ViewGroup ?: return
+        decor.post {
             runCatching {
-                if (hostRef?.get() === activity && bubbleRef?.get() != null) {
-                    return@runOnUi // 已挂载
+                if (activity.isFinishing || activity.isDestroyed) return@post
+                if (hostRef?.get() === activity && bubbleRef?.get()?.parent != null) {
+                    bubbleRef?.get()?.bringToFront()
+                    return@post // 已挂载
                 }
                 detachNow()
 
-                val root = activity.window.decorView as ViewGroup
+                val root = activity.window?.decorView as? ViewGroup ?: return@post
                 hostRef = WeakReference(activity)
                 rootRef = WeakReference(root)
 
@@ -81,13 +84,16 @@ object OverlayController {
                         shape = GradientDrawable.OVAL
                         setColor(0xE6337BD6.toInt())
                     }
-                    elevation = activity.dp(6).toFloat()
+                    elevation = activity.dp(12).toFloat()
+                    translationZ = activity.dp(12).toFloat()
                     setOnClickListener { togglePanel(activity, rt) }
                     setOnTouchListener(Dragger(lp, activity, edgeMargin, minTop, maxTop))
                 }
 
                 root.addView(bubble, lp)
+                bubble.bringToFront()
                 bubbleRef = WeakReference(bubble)
+                Log.i(TAG, "bubble attached to ${activity.javaClass.name}")
             }.onFailure { Log.e(TAG, "attach failed", it) }
         }
     }

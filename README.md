@@ -111,15 +111,14 @@ bash build.sh
 
 ## 5. 安装与启用
 
-1. 安装 `app-debug.apk`；
-2. LSPosed → 模块 → 启用 **VoyagerX**，作用域勾选 **Gemini**（`com.google.android.apps.bard`）；
-3. **强制停止** Gemini 再打开（否则不生效）；
+1. 安装对应架构的 APK（主流手机选 `app-arm64-v8a-release.apk`）；
+2. LSPosed → 模块 → 启用 **VoyagerX**，作用域**同时勾选**：
+   - **Google**（`com.google.android.googlequicksearchbox`）—— **必选**，Android 端 Gemini 的实际对话界面运行在 Google App 进程内；
+   - **Gemini**（`com.google.android.apps.bard`）—— 启动壳；
+3. **强制停止 Google 和 Gemini** 后再重新打开 Gemini（否则不生效）；
 4. Gemini 内右下角出现蓝色 **V** 悬浮球，点开即出侧栏。
 
-LSPosed 里如果看不到模块，检查 `app/src/main/resources/META-INF/xposed/java_init.list` 是否被正确打进 APK：
-```bash
-unzip -l app-debug.apk | grep META-INF/xposed
-```
+> 本模块同时内置 **LSPosed 现代 API 102**（`META-INF/xposed/`）与 **传统 Xposed API 82/93**（`assets/xposed_init`）双入口，兼容各版本 LSPosed / LSPatch。
 
 ---
 

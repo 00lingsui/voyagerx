@@ -9,35 +9,39 @@ import io.github.libxposed.api.XposedModuleInterface.HotReloadedParam
 import io.github.libxposed.api.XposedModuleInterface.HotReloadingParam
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 模块入口（在 META-INF/xposed/java_init.list 中注册）。
+ * 现代 libxposed API 102 入口（在 META-INF/xposed/java_init.list 中注册）。
  *
- * 本模块不依赖 Gemini 内部逆向结果：它钩的是 Android 框架层的 Activity 生命周期，
- * 通过"视图树 + 无障碍语义树"两种通用手段提取屏幕上可见的对话文本。
- * 若你用 jadx 找到了 Gemini 的类名，可写入 voyager_config.json 启用精确提取（见 README）。
+ * 注意：Android 端 Gemini 图标（com.google.android.apps.bard）只是启动壳，
+ * 真正的对话界面运行在 Google App（com.google.android.googlequicksearchbox）进程内，
+ * 因此两个包名都会被挂钩。
  */
 class VoyagerModule : XposedModule() {
+
+    private val hooksInstalled = AtomicBoolean(false)
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         log(
             Log.INFO,
             TAG,
-            "VoyagerX attached | framework=$frameworkName v$frameworkVersion" +
+            "VoyagerX(API102) attached | framework=$frameworkName v$frameworkVersion" +
                 " api=$apiVersion process=${param.processName} systemServer=${param.isSystemServer}"
         )
+        hooksInstalled.set(false)
         VoyagerRuntime.reset()
     }
 
     override fun onPackageLoaded(param: PackageLoadedParam) {
-        if (param.packageName != TARGET_PACKAGE) return
-        // 同一进程内可能加载多个 package，只处理主包一次
-        if (!param.isFirstPackage) return
-        installActivityHooks()
+        val pkg = param.packageName
+        if (pkg !in TARGET_PACKAGES) return
+        if (!hooksInstalled.compareAndSet(false, true)) return
+        installActivityHooks(pkg)
     }
 
     override fun onHotReloading(param: HotReloadingParam): Boolean {
-        // 不要跨代持有 Activity / View 引用
+        hooksInstalled.set(false)
         VoyagerRuntime.reset()
         return true
     }
@@ -46,9 +50,9 @@ class VoyagerModule : XposedModule() {
         log(Log.INFO, TAG, "hot reloaded in ${param.processName}")
     }
 
-    private fun installActivityHooks() {
+    private fun installActivityHooks(pkg: String) {
         runCatching {
-            val onResume = Activity::class.java.getDeclaredMethod("onResume")
+            val onResume = Activity::class.java.getDeclaredMethod("onResume").apply { isAccessible = true }
             hook(onResume)
                 .setPriority(PRIORITY_DEFAULT)
                 .setExceptionMode(ExceptionMode.PROTECTIVE)
@@ -58,7 +62,7 @@ class VoyagerModule : XposedModule() {
                     result
                 }
 
-            val onPause = Activity::class.java.getDeclaredMethod("onPause")
+            val onPause = Activity::class.java.getDeclaredMethod("onPause").apply { isAccessible = true }
             hook(onPause)
                 .setPriority(PRIORITY_LOWEST)
                 .setExceptionMode(ExceptionMode.PROTECTIVE)
@@ -67,7 +71,7 @@ class VoyagerModule : XposedModule() {
                     chain.proceed()
                 }
 
-            val onDestroy = Activity::class.java.getDeclaredMethod("onDestroy")
+            val onDestroy = Activity::class.java.getDeclaredMethod("onDestroy").apply { isAccessible = true }
             hook(onDestroy)
                 .setPriority(PRIORITY_LOWEST)
                 .setExceptionMode(ExceptionMode.PROTECTIVE)
@@ -76,8 +80,9 @@ class VoyagerModule : XposedModule() {
                     chain.proceed()
                 }
 
-            log(Log.INFO, TAG, "activity hooks installed for $TARGET_PACKAGE")
+            log(Log.INFO, TAG, "activity hooks installed (API102) for $pkg")
         }.onFailure { t ->
+            hooksInstalled.set(false)
             log(Log.ERROR, TAG, "failed to install activity hooks", t)
         }
     }
@@ -85,7 +90,10 @@ class VoyagerModule : XposedModule() {
     companion object {
         const val TAG = "VoyagerX"
 
-        /** Gemini 官方 App 包名（Bard 历史包名沿用至今） */
-        const val TARGET_PACKAGE = "com.google.android.apps.bard"
+        /** Gemini 启动壳 + 实际承载 Gemini 界面的 Google App */
+        val TARGET_PACKAGES = setOf(
+            "com.google.android.apps.bard",
+            "com.google.android.googlequicksearchbox"
+        )
     }
 }

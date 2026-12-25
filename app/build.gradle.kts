@@ -101,6 +101,8 @@ androidComponents {
 }
 
 dependencies {
-    // Xposed / LSPosed 现代 API（框架在运行时注入实现，模块侧只编译不打包）
+    // Xposed / LSPosed 现代 API 102（框架在运行时注入实现，模块侧只编译不打包）
     compileOnly("io.github.libxposed:api:102.0.0")
+    // 兼容传统 Xposed / LSPosed 1.8~1.10 API 82/93
+    compileOnly("de.robv.android.xposed:api:82")
 }
